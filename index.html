@@ -753,6 +753,9 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
   }
 
   // ---------------------------------------------------------------- main builder
+  const FLAGS = { mode: null, log: null, fix: '' };
+  const WEAPONS = new Set(['pistol', 'smg', 'knife', 'machete', 'sword', 'stake', 'bat', 'pipe', 'shotgun', 'rifle', 'crossbow', 'crowbar', 'scythe', 'cleaver', 'sickle']);
+  const itemKilled = (kind) => FLAGS.mode === 'all' || (FLAGS.mode === 'weapons' && WEAPONS.has(kind));
   function buildHuman(sc, cfg) {
     cfg = cfg || {};
     sc.noGlow = !!cfg.plainEyes;
@@ -851,7 +854,8 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
     // ---- arms
     const Aa = armScale(anat); const xs = sampleKeys(tk, 136.5, ['rx']).rx - 1.1, xe = sampleKeys(tk, 112, ['rx']).rx + (fem ? 3.4 * Aa + 0.2 : 4.7 * Aa + 0.7), xw = sampleKeys(tk, 95, ['rx']).rx + (fem ? 2.6 * Aa + 0.6 : 3.9 * Aa + 1.4);
     anat.arm = { xs, xe, xw };
-    const pose = cfg.pose || {};
+    let pose = cfg.pose || {};
+    if (FLAGS.mode && FLAGS.fix) { pose = Object.assign({}, pose); for (const k of FLAGS.fix) if (['aim2', 'aim', 'forward', 'chest', 'cig', 'mic', 'raised'].includes(pose[k])) pose[k] = 'down'; for (const k of ['R', 'L']) if (pose[k] === 'aim2') pose[k] = 'down'; }
     for (const side of [-1, 1]) {
       const p = side < 0 ? (pose.R || 'down') : (pose.L || 'down');
       if (p === 'none') continue;
@@ -859,14 +863,52 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
       else buildArmPose(sc, anat, G, side, p, cfg);
     }
 
+    // ---- складки и швы одежды
+    clothFolds(sc, anat, G, cfg);
     // ---- head
     buildHead(sc, anat, cfg);
 
     // ---- extras
+    if (cfg.headType === 'gargoyle' && cfg.wings !== false && !(cfg.extras || []).some(f => f && f._x && f._x.name === 'wings')) { const sk = C(cfg.skin || anat.skin); const hx = (c) => '#' + c.map(v => Math.max(0, Math.min(255, v | 0)).toString(16).padStart(2, '0')).join(''); X.wings({ color: hx(mix(sk, [0, 0, 0], 0.12)), membrane: hx(mix(sk, [0, 0, 0], 0.28)), mat: cfg.skinMat || 'stone', spread: cfg.wingSpread !== undefined ? cfg.wingSpread : 0.6 })(sc, anat, R); }
     if (cfg.extras) for (const fn of cfg.extras) if (fn) fn(sc, anat, R);
     return anat;
   }
 
+  // складки, швы и заломы ткани на плечах и спине (вид сверху)
+  function clothFolds(sc, anat, G, cfg) {
+    let cv = covering(G, 'torso', 142); let g = cv.top; if (!g) cv = covering(G, 'torso', 128), g = cv.top; if (!g || cfg.noFolds) return;
+    const H = anat.H, xs = anat.arm.xs, A = armScale(anat); const col = g.color; const fem = anat.fem; const rr = E.rng(31);
+    const leather = g.mat === 'leather' || g.mat === 'plastic' || g.mat === 'satin';
+    sc.custom(sc.key(149 * H, anat.torsoAt(146).y) + 0.12, (ctx, scn) => {
+      const k = scn.k; const dark = css(mix(col, [0, 0, 0], 0.55), 1), lite = css(mix(col, [255, 255, 255], 0.22), 1);
+      const back = (z) => { const t = anat.torsoAt(z); return [t.y - t.ry * 0.96, t.rx]; };
+      const stroke = (pts, w, c, al) => { ctx.globalAlpha = al; ctx.strokeStyle = c; ctx.lineWidth = w * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke(); };
+      const smooth = (pts, w, c, al) => { ctx.globalAlpha = al; ctx.strokeStyle = c; ctx.lineWidth = w * k; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length - 1; i++) { const m = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]; ctx.quadraticCurveTo(pts[i][0], pts[i][1], m[0], m[1]); } ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); ctx.stroke(); };
+      ctx.save();
+      // шов по спине
+      const spine = []; for (let z = 146; z >= 122; z -= 3) { const [y] = back(z); spine.push(scn.P(0, y, z)); }
+      stroke(spine, 0.22, dark, 0.4); stroke(spine.map(p => [p[0] + 0.25 * k, p[1]]), 0.12, lite, 0.25);
+      for (const side of [-1, 1]) {
+        // плечевой шов: от шеи к рукаву
+        const sh = []; for (let i = 0; i <= 5; i++) { const f = i / 5; sh.push(scn.P(side * lerp(4.6, xs - 0.5, f), lerp(anat.torsoAt(146).y - anat.torsoAt(146).ry * 0.35, 0.2, f), 148.5 - f * 9)); }
+        smooth(sh, 0.2, dark, 0.42);
+        // пройма: дуга вокруг плеча
+        const ar = []; for (let i = 0; i <= 7; i++) { const t = Math.PI * (0.55 + i * 0.12); ar.push(scn.P(side * (xs - 1.2) + Math.cos(t) * -side * 5.2 * A, 0.2 + Math.sin(t) * 5.4 * A, 137)); }
+        smooth(ar, 0.22, dark, 0.35);
+        // складки на трапециях: от шеи к плечу
+        for (let i = 0; i < (fem ? 2 : 3); i++) {
+          const zz = 147 - i * 3.2; const tN = anat.torsoAt(zz); const [yb, rxb] = back(zz - 4);
+          const f = [scn.P(side * (3.8 + i * 1.2), tN.y - tN.ry * (0.28 - i * 0.08), zz), scn.P(side * rxb * (0.5 + i * 0.05), lerp(tN.y - tN.ry * 0.2, yb + 3.5, 0.55), zz - 2), scn.P(side * rxb * (0.84 + i * 0.03), yb + 3.2 + i * 0.8, zz - 4.5)];
+          smooth(f, 0.3 + rr() * 0.12, dark, 0.22); smooth(f.map(p => [p[0] + 0.3 * k, p[1] + 0.25 * k]), 0.15, lite, 0.18);
+        }
+        // заломы на локтевой части рукава (вид сверху на плечо)
+        for (let i = 0; i < 3; i++) { const q = scn.P(side * (xs + 1.2 + i * 1.6), -0.8 + i * 1.5, 137.2 - i * 0.2); const q2 = scn.P(side * (xs + 2.7 + i * 1.6), 0.8 + i * 1.5, 137.2 - i * 0.2); smooth([q, [(q[0] + q2[0]) / 2 + side * 0.4 * k, (q[1] + q2[1]) / 2], q2], 0.2, dark, 0.18); }
+      }
+      // воротник — тень у основания шеи
+      const nk = scn.P(0, anat.torsoAt(148).y - anat.torsoAt(148).ry * 0.2, 148.5); const gr = ctx.createRadialGradient(nk[0], nk[1], 0, nk[0], nk[1], 6.5 * k); gr.addColorStop(0, 'rgba(0,0,0,0.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = 1; ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(nk[0], nk[1], 6.5 * k, 5.2 * k, 0, 0, 7); ctx.fill();
+      ctx.restore();
+    });
+  }
   // ---------------------------------------------------------------- arms
   function armScale(anat) { const B = anat.B; return B.arm * (anat.fem ? 0.8 : 1) * (1 + B.muscle * 0.13) * (0.6 + 0.4 * B.w); }
   function armKeys(anat, side) {
@@ -1195,15 +1237,33 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
         list.push({ x: 0, y: lerp(Math.min(backY, hd.y - hd.ry * 0.5), hd.y - hd.ry * 0.45, Math.pow(t, 2.2)), z, rx: w * (an.fem ? 1.05 : 0.95), ry: lerp(2.2, hd.ry * 0.6, Math.pow(t, 1.6)), mat: 'hair', color: mix(hh.color, [0, 0, 0], (1 - t) * 0.25), edge: 0.035, seed: 400 + z | 0, kb: -0.3 });
       }
       emitStack(sc, list, H);
-      // hair draped over the upper back and shoulders (visible from above)
+      // длинные пряди, лежащие на спине позади головы (вид сверху): узкий поток от затылка, сужающийся к концам
       if (hh.drape !== false) {
-        const vol = hh.volume || 1; const ml = [];
-        const zTop = 150, zLow = Math.max(118, Math.min(138, len + 6));
-        for (let z = zLow; z <= zTop; z += 0.8) {
-          const tz = an.torsoAt(z); const f = (z - zLow) / (zTop - zLow);
-          ml.push({ x: 0, y: tz.y - tz.ry * 0.36, z, rx: (tz.rx * 0.96 + 0.9) * (0.96 + 0.1 * vol) * (an.fem ? 1 : 0.9), ry: (tz.ry * 0.62 + 0.9) * (0.9 + 0.12 * vol) * (an.fem ? 1 : 0.85), mat: 'hair', color: mix(hh.color, [0, 0, 0], 0.12 + 0.1 * (1 - f)), edge: 0.04, seed: 520 + z | 0, kb: 0.25 });
-        }
-        emitStack(sc, ml, H, { capTop: 0.5 });
+        const vol = hh.volume || 1; const tz0 = an.torsoAt(146); const yb = tz0.y - tz0.ry;
+        const ext = lerp(0, 9, clamp((150 - len) / 50, 0, 1)) * (an.fem ? 1 : 0.85);
+        const wTop = hd.rx * (0.95 + 0.12 * vol), wMid = hd.rx * (1.05 + 0.18 * vol), yEnd = yb + 1.5 - ext;
+        const key = sc.key(hd.z - 2.5, hd.y - hd.ry - 3) + 0.15; const R = E.rng(Math.floor(len) * 7 + 3);
+        sc.custom(key, (ctx, scn) => {
+          const k = scn.k; const zc0 = hd.z - hd.rz * 0.5; const Pp = (x, y) => { const f = clamp((hd.y - hd.ry * 0.3 - y) / Math.max(1, hd.y - hd.ry * 0.3 - yEnd), 0, 1.2); return scn.P(x, y, zc0 - 26 * Math.pow(f, 1.1)); };
+          const col = hh.color; const dark = css(mix(col, [0, 0, 0], 0.45)), base = css(mix(col, [0, 0, 0], 0.18)), lite = css(mix(col, [255, 255, 255], 0.22));
+          const y0 = hd.y - hd.ry * 0.3; const yM = (y0 + yEnd) / 2;
+          const outline = () => { ctx.beginPath(); let p = Pp(-wTop, y0); ctx.moveTo(p[0], p[1]); p = Pp(-wMid, yM); let q = Pp(-wMid * 0.8, yEnd + 2); ctx.quadraticCurveTo(p[0], p[1], q[0], q[1]); p = Pp(0, yEnd - 1.5); q = Pp(wMid * 0.8, yEnd + 2); ctx.quadraticCurveTo(p[0], p[1] + 0.8 * k, q[0], q[1]); p = Pp(wMid, yM); q = Pp(wTop, y0); ctx.quadraticCurveTo(p[0], p[1], q[0], q[1]); ctx.closePath(); };
+          ctx.save();
+          // мягкая тень на спине
+          ctx.filter = 'blur(' + (1.2 * k) + 'px)'; ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.translate(0.4 * k, 1.0 * k); outline(); ctx.fill(); ctx.translate(-0.4 * k, -1.0 * k); ctx.filter = 'none';
+          let g = ctx.createLinearGradient(...Pp(0, y0), ...Pp(0, yEnd)); g.addColorStop(0, dark); g.addColorStop(0.45, base); g.addColorStop(1, css(mix(col, [0, 0, 0], 0.3)));
+          ctx.fillStyle = g; outline(); ctx.fill(); ctx.save(); outline(); ctx.clip();
+          ctx.lineCap = 'round';
+          const NS = 120 + (an.fem ? 30 : 0);
+          for (let i = 0; i < NS; i++) {
+            const f = (i / (NS - 1)) * 2 - 1; const x0 = f * wTop * (0.9 + R() * 0.1), x1 = f * wMid * (0.7 + 0.25 * R()) + (R() - 0.5) * 1.4; const yy1 = yEnd + 1 + R() * 2.5 + Math.abs(f) * 2.2;
+            const a0 = Pp(x0, y0 - R()), c1 = Pp(x0 * 1.1 + (R() - 0.5) * 1.5, lerp(y0, yy1, 0.45)), a1 = Pp(x1 + (R() - 0.5), yy1);
+            ctx.strokeStyle = R() < 0.18 ? lite : (R() < 0.5 ? base : dark); ctx.globalAlpha = 0.55 + R() * 0.4; ctx.lineWidth = (0.22 + R() * 0.3) * k;
+            ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.quadraticCurveTo(c1[0], c1[1], a1[0], a1[1]); ctx.stroke();
+          }
+          ctx.globalAlpha = 0.35; ctx.strokeStyle = lite; ctx.lineWidth = 0.7 * k; for (const sx of [-0.35, 0.3]) { const A = Pp(sx * wTop, y0 - 0.5), B = Pp(sx * wMid * 0.9, lerp(y0, yEnd, 0.8)); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.quadraticCurveTo(lerp(A[0], B[0], 0.4), lerp(A[1], B[1], 0.5), B[0], B[1]); ctx.stroke(); }
+          ctx.restore(); ctx.restore();
+        });
       }
       // thin locks falling in front of the shoulders
       for (const side of [-1, 1]) {
@@ -1536,6 +1596,38 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
         }
       };
     },
+    angelWings(o) {  // оперённые крылья
+      return (sc, a) => {
+        o = o || {}; const H = a.H; const col = o.color || '#e8e4dc'; const sp = o.spread !== undefined ? o.spread : 0.8; const tb = a.torsoAt(135);
+        for (const s of [-1, 1]) {
+          const root = [s * 7, tb.y - tb.ry + 1, 141 * H];
+          const wr = [s * (16 + 34 * sp), tb.y - tb.ry - 14 - 14 * sp, 150 * H];
+          const tipDir = [s * 0.5, -0.86];
+          sc.custom(sc.key(128 * H, tb.y - tb.ry - 10) - 3, (ctx, scn) => {
+            const R = E.rng(s > 0 ? 11 : 12); const k = scn.k; const P = (p) => scn.P(p[0], p[1], p[2]);
+            const rows = [[0, 1.0, 0.92], [1, 0.8, 0.78], [2, 0.5, 0.62]]; // слой, длина, тон
+            const nF = 13; const L0 = (22 + 34 * sp);
+            for (const [row, lenF, tone] of rows) {
+              for (let i = 0; i < nF; i++) {
+                const t = i / (nF - 1); const bone = [lerp(root[0], wr[0], t), lerp(root[1], wr[1], t), lerp(root[2], wr[2], t)];
+                // направление: у плеча — назад, к кисти — наружу и назад
+                const ang = lerp(-1.25, -2.25, t) * 1; const dx = s * Math.cos(ang + 1.6) * 0.0 + s * (0.35 + 0.65 * t), dy = -(1 - 0.5 * t);
+                const dl = Math.hypot(dx, dy); const len = (L0 * lenF) * (0.55 + 0.45 * Math.sin(Math.PI * (0.15 + 0.85 * (1 - Math.abs(t - 0.45) / 0.7)))) * (0.9 + R() * 0.2) * (row === 0 ? 1 : 0.8);
+                const A = P(bone); const B = P([bone[0] + dx / dl * len, bone[1] + dy / dl * len, bone[2] - 8 - row * 3]);
+                const nx = -(B[1] - A[1]), ny = B[0] - A[0]; const nl = Math.hypot(nx, ny) || 1; const w = (3.2 - row * 0.5) * k * 1.0;
+                const ux = nx / nl * w, uy = ny / nl * w;
+                const g = ctx.createLinearGradient(A[0] - ux, A[1] - uy, A[0] + ux, A[1] + uy);
+                g.addColorStop(0, css(mix(col, [0, 0, 0], 0.32 * (1 - tone)))); g.addColorStop(0.5, css(mix(col, [255, 255, 255], 0.15 * tone))); g.addColorStop(1, css(mix(col, [0, 0, 0], 0.42 * (1 - tone) + 0.1)));
+                ctx.fillStyle = g; ctx.strokeStyle = 'rgba(40,36,34,0.45)'; ctx.lineWidth = 0.12 * k;
+                ctx.beginPath(); ctx.moveTo(A[0] - ux * 0.5, A[1] - uy * 0.5); ctx.quadraticCurveTo(A[0] - ux * 1.2 + (B[0] - A[0]) * 0.6, A[1] - uy * 1.2 + (B[1] - A[1]) * 0.6, B[0], B[1]); ctx.quadraticCurveTo(A[0] + ux * 1.2 + (B[0] - A[0]) * 0.6, A[1] + uy * 1.2 + (B[1] - A[1]) * 0.6, A[0] + ux * 0.5, A[1] + uy * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+                ctx.strokeStyle = 'rgba(70,64,60,0.5)'; ctx.lineWidth = 0.1 * k; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0] * 0.95 + A[0] * 0.05, B[1] * 0.95 + A[1] * 0.05); ctx.stroke();
+              }
+            }
+          });
+          sc.tube({ a: root, b: wr, r0: 2.3, r1: 1.5, mat: 'cloth', color: '#' + mix(col, [0, 0, 0], 0.2).map(v => (v | 0).toString(16).padStart(2, '0')).join(''), kb: -2.9 });
+        }
+      };
+    },
     tail(o) {
       return (sc, a) => { o = o || {}; const H = a.H; const tb = a.torsoAt(96); const pts = o.pts || [[0, tb.y - tb.ry + 1, 96 * H, o.r || 3.4], [o.curl || 6, tb.y - tb.ry - 14, 70 * H, (o.r || 3.4) * 0.8], [(o.curl || 6) * 2.4, tb.y - tb.ry - 26, 30 * H, (o.r || 3.4) * 0.55], [(o.curl || 6) * 3.4, tb.y - tb.ry - 30, 4, (o.r || 3.4) * 0.25]]; E.chain(sc, pts, { mat: o.mat || 'pelt', color: o.color || '#3a3028', kb: -1 }); };
     },
@@ -1603,23 +1695,197 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
 
   // ---------------------------------------------------------------- held items
   function along(h, d, up) { return [h.x + h.dir[0] * d, h.y + h.dir[1] * d, h.z + h.dir[2] * d + (up || 0)]; }
+  // ======================================================= оружейный набор (детальные модели вид сверху)
+  const wnorm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  let WSC = 1, WDEPTH = 0;
+  const WSCALE = { pistol: 0.6, smg: 0.6, shotgun: 0.5, rifle: 0.46, crossbow: 0.72, knife: 0.62, machete: 0.6, sword: 0.55, stake: 0.58, bat: 0.66, pipe: 0.68, crowbar: 0.58, cleaver: 0.72, sickle: 0.7 };
+  function wF(h, cls) {
+    let O, d;
+    if (h.pose === 'aim2') { O = [h.side * 0.8, h.y + 1, h.z + 2.5]; d = [0, 1, 0.02]; }
+    else if (h.dir) { O = [h.x, h.y, h.z]; d = h.dir; }
+    else if (cls === 'long') { O = [h.x, h.y + 6, 92]; d = wnorm([-h.side * 0.05, 1, -0.95]); }
+    else { O = [h.x, h.y + 3.5, 78]; d = wnorm([-h.side * 0.03, 1, -0.85]); }
+    const dxy = Math.hypot(d[0], d[1]) || 1; const u = [d[0] / dxy, d[1] / dxy];
+    return { O, d, dxy, u, p: [u[1], -u[0]], rot: Math.atan2(-u[0], u[1]), side: h.side || 1, sc: WSC };
+  }
+  const wpt = (F, t, lat, zo) => { const k = F.sc || 1; t *= k; lat = (lat || 0) * k; return [F.O[0] + F.d[0] * t + F.p[0] * lat, F.O[1] + F.d[1] * t + F.p[1] * lat, F.O[2] + F.d[2] * t + (zo || 0) * k]; };
+  // прямоугольное тело (стопка слоёв): вдоль оси t0..t1, ширина w, по высоте z0..z1
+  function wsolid(sc, F, p) {
+    const K = F.sc || 1; const tc = (p.t0 + p.t1) / 2, len = (p.t1 - p.t0) * F.dxy * K, c = wpt(F, tc, p.lat || 0, 0);
+    const n = Math.max(2, Math.ceil((p.z1 - p.z0) / 0.7)); const rnd = p.rnd || 0;
+    for (let i = 0; i <= n; i++) {
+      const f = i / n, u = f * 2 - 1, sh = 1 - rnd * u * u;
+      const s = { x: c[0], y: c[1], z: c[2] + (p.z0 + (p.z1 - p.z0) * f) * K, rx: Math.max(0.1, p.w / 2 * sh * K), ry: len / 2, rot: F.rot, shape: 'rect', cr: Math.min((p.cr === undefined ? 0.5 : p.cr) * K, p.w / 2 * sh * K), mat: p.mat || 'metal', color: p.color || '#222', alpha: i === n ? 1.0 : (i === 0 ? -0.6 : 0), spec: p.spec === undefined ? 0.06 : p.spec, kb: p.kb === undefined ? 3.2 : p.kb, nob: false };
+      if (i === n && p.sec) s.sectors = p.sec(tc, len / F.dxy / K).map(q => Object.assign({}, q, { poly: q.poly.map(v => [v[0] * K, v[1] * K]) }));
+      sc.slice(s);
+    }
+  }
+  function wtube(sc, F, p) {
+    sc.tube({ a: wpt(F, p.t0, p.lat, p.zo), b: wpt(F, p.t1, p.lat, p.zo2 !== undefined ? p.zo2 : p.zo), r0: p.r0 * (F.sc || 1), r1: (p.r1 === undefined ? p.r0 : p.r1) * (F.sc || 1), mat: p.mat || 'metal', color: p.color || '#1a1a1c', kb: p.kb === undefined ? 3.2 : p.kb, spec: p.spec });
+  }
+  function wover(sc, F, kb, fn) {
+    const c = wpt(F, 5, 0, 3); sc.custom(sc.key(c[2] + 1, c[1]) + kb, (ctx, scn) => { const pt = (t, lat, zo) => { const q = wpt(F, t, lat, zo); return scn.P(q[0], q[1], q[2]); }; const kk = (t, zo) => scn.ks(wpt(F, t, 0, zo)[2]); fn(ctx, scn, pt, kk); });
+  }
+  const wrect = (t0, t1, l0, l1, tc) => [[l0, t0 - tc], [l1, t0 - tc], [l1, t1 - tc], [l0, t1 - tc]];
+  // плоский клинок (канвас): профиль hw(f) — полуширина, curve — изгиб
+  function wblade(sc, F, o) {
+    const c = wpt(F, (o.t0 + o.t1) / 2, 0, o.zo || 0);
+    sc.custom(sc.key(c[2] + 1, c[1]) + (o.kb === undefined ? 3.3 : o.kb), (ctx, scn) => {
+      const N = 18, L = [], R = [], Cn = [];
+      const base = o.color || '#cfd3d8';
+      for (let i = 0; i <= N; i++) {
+        const f = i / N, t = o.t0 + (o.t1 - o.t0) * f; const hw = o.hw(f) * (F.sc || 1); const cv = (o.curve || 0) * (F.sc || 1) * f * f;
+        { const q = (l) => { const k = F.sc || 1; return wpt(F, t, l / k, o.zo); }; L.push(scn.P(...q(cv - hw))); R.push(scn.P(...q(cv + hw))); Cn.push(scn.P(...q(cv))); }
+      }
+      const k = scn.k;
+      const trace = () => { ctx.beginPath(); ctx.moveTo(L[0][0], L[0][1]); for (let i = 1; i <= N; i++) ctx.lineTo(L[i][0], L[i][1]); for (let i = N; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]); ctx.closePath(); };
+      ctx.save();
+      ctx.translate(0.5 * k, 0.9 * k); ctx.fillStyle = 'rgba(0,0,0,0.28)'; trace(); ctx.fill(); ctx.translate(-0.5 * k, -0.9 * k);
+      const mid = Math.floor(N / 2); const g = ctx.createLinearGradient(L[mid][0], L[mid][1], R[mid][0], R[mid][1]);
+      g.addColorStop(0, shade(base, 0.35)); g.addColorStop(0.45, shade(base, 1.12)); g.addColorStop(0.5, shade(base, 0.62)); g.addColorStop(0.58, shade(base, 1.05)); g.addColorStop(1, shade(base, 0.5));
+      ctx.fillStyle = g; trace(); ctx.fill(); ctx.lineWidth = 0.18 * k; ctx.strokeStyle = 'rgba(20,20,26,0.75)'; ctx.stroke();
+      // острая режущая кромка
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 0.14 * k; ctx.beginPath(); ctx.moveTo(R[1][0], R[1][1]); for (let i = 2; i <= N; i++) ctx.lineTo(R[i][0], R[i][1]); ctx.stroke();
+      // долы / центральное ребро
+      ctx.strokeStyle = 'rgba(30,32,38,0.6)'; ctx.lineWidth = 0.22 * k; ctx.beginPath(); ctx.moveTo(Cn[1][0], Cn[1][1]); for (let i = 2; i < N - 1; i++) ctx.lineTo(Cn[i][0], Cn[i][1]); ctx.stroke();
+      ctx.restore();
+    });
+  }
+  function shade(hex, f) { const c = C(hex); return css([Math.min(255, c[0] * f) | 0, Math.min(255, c[1] * f) | 0, Math.min(255, c[2] * f) | 0]); }
+
   const ITEMS = {
     pistol: (sc, a, h, o) => {
-      if (!h) return; const col = o.color || '#151618';
-      if (h.pose === 'aim2') { sc.tube({ a: [0, h.y - 1, h.z + 1.5], b: [0, h.y + 11, h.z + 2], r0: 1.3, r1: 1.1, mat: 'metal', color: col, kb: 3.5, spec: 0.6 }); return; }
-      if (h.dir) { const p0 = along(h, -1), p1 = along(h, 8); sc.tube({ a: p0, b: p1, r0: 1.25, r1: 1.05, mat: 'metal', color: col, kb: 2.5, spec: 0.6 }); sc.tube({ a: along(h, -1.5, -1), b: along(h, 0.5, -4), r0: 1.1, r1: 1.0, mat: 'plastic', color: '#0c0c0c', kb: 2.4 }); return; }
-      sc.tube({ a: [h.x, h.y + 3.5, 78], b: [h.x - h.side * 0.3, h.y + 11, 70], r0: 1.25, r1: 1.05, mat: 'metal', color: col, kb: 0.6 });
+      if (!h) return; const F = wF(h, 'short'); const steel = o.color || '#2b2e34';
+      wsolid(sc, F, { t0: -3.2, t1: 12.5, w: 2.7, z0: -1.6, z1: 0.1, mat: 'plastic', color: '#0f1012', cr: 0.9 });
+      wsolid(sc, F, { t0: -4.2, t1: 0.8, w: 3.1, z0: -9.5, z1: -1.6, mat: 'plastic', color: '#101113', cr: 1.1, rnd: 0.15 });
+      wsolid(sc, F, { t0: 2.5, t1: 8.8, w: 2.0, z0: -3.4, z1: -1.6, mat: 'plastic', color: '#0c0d0e', cr: 0.8 });
+      wsolid(sc, F, { t0: -2.4, t1: 15.6, w: 3.0, z0: 0.1, z1: 2.5, mat: 'metal', color: steel, cr: 0.85, kb: 3.3, sec: (tc) => {
+        const s = []; for (let i = 0; i < 6; i++) { const t = -2.0 + i * 0.42; s.push({ poly: wrect(t, t + 0.14, -1.35, 1.35, tc), color: '#0b0c0e', mat: 'metal' }); }
+        for (let i = 0; i < 4; i++) { const t = 12.3 + i * 0.42; s.push({ poly: wrect(t, t + 0.14, -1.35, 1.35, tc), color: '#0b0c0e', mat: 'metal' }); }
+        s.push({ poly: wrect(3.6, 8.2, 0.35, 1.35, tc), color: '#07080a', mat: 'metal' }); s.push({ poly: wrect(2.4, 15.2, -0.15, 0.15, tc), color: '#4a4e56', mat: 'metal' });
+        return s; } });
+      wtube(sc, F, { t0: 14.8, t1: 16.9, r0: 0.78, zo: 1.35, color: '#0d0e10', kb: 3.35 });
+      wsolid(sc, F, { t0: 13.6, t1: 14.4, w: 0.7, z0: 2.5, z1: 3.3, color: '#0a0a0c', cr: 0.2, kb: 3.4 });
+      wsolid(sc, F, { t0: -2.2, t1: -1.2, w: 2.0, z0: 2.5, z1: 3.2, color: '#0a0a0c', cr: 0.2, kb: 3.4, sec: (tc) => [{ poly: wrect(-2.2, -1.2, -0.25, 0.25, tc), color: '#4a4e56', mat: 'metal' }] });
     },
-    smg: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 2, 80], b: [h.x - h.side * 0.5, h.y + 16, 72], r0: 1.6, r1: 1.4, mat: 'metal', color: '#141414', kb: 0.6 }); sc.tube({ a: [h.x, h.y + 7, 77], b: [h.x - h.side * 0.5, h.y + 9, 70], r0: 0.9, r1: 0.8, mat: 'metal', color: '#0e0e0e', kb: 0.5 }); },
-    knife: (sc, a, h, o) => { if (!h) return; if (h.dir) { sc.tube({ a: along(h, 0), b: along(h, 11), r0: 0.9, r1: 0.12, mat: 'metal', color: '#c8ccd0', kb: 2.5 }); return; } sc.tube({ a: [h.x, h.y + 3.5, 76], b: [h.x - h.side * 0.2, h.y + 13, 68], r0: 0.9, r1: 0.1, mat: 'metal', color: '#c9ccd2', kb: 0.6 }); },
-    machete: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 3, 77], b: [h.x - h.side * 0.5, h.y + 26, 58], r0: 1.6, r1: 1.0, mat: 'metal', color: o.color || '#a9adb0', kb: 0.6, flat: true }); },
-    sword: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 2.5, 79], b: [h.x - h.side * (o.curve || 0.5), h.y + 34, 52], r0: 1.3, r1: 0.4, mat: 'metal', color: o.color || '#cfd3d6', kb: 0.6, flat: true }); sc.tube({ a: [h.x - h.side * 3, h.y + 3, 76], b: [h.x + h.side * 3, h.y + 3, 76], r0: 0.6, r1: 0.6, mat: 'gold', color: '#b08a2a', kb: 0.65 }); },
-    stake: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 1, 85], b: [h.x - h.side * 0.3, h.y + 14, 67], r0: 1.4, r1: 0.25, mat: 'wood', color: '#8a6a44', kb: 0.6 }); },
-    bat: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 0.5, 86], b: [h.x - h.side * 1.5, h.y + 32, 52], r0: 1.4, r1: 3.0, mat: o.mat || 'wood', color: o.color || '#b38a5a', kb: 0.6 }); },
-    pipe: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 0.5, 86], b: [h.x - h.side * 1, h.y + 30, 54], r0: 1.6, r1: 1.6, mat: 'metal', color: '#6d6a66', kb: 0.6 }); },
-    shotgun: (sc, a, h, o) => { if (!h) return; if (h.pose === 'aim2') { const p0 = [h.side * 3.5, 9, 143 * a.H], p1 = [h.side * 1, h.y + 1, h.z + 2.5], p2 = [h.side * 0.5, h.y + 30, h.z + 3]; sc.tube({ a: p0, b: p1, r0: 2.2, r1: 1.8, mat: o.stockMat || 'wood', color: o.stock || '#3a2a1a', kb: 3 }); sc.tube({ a: p1, b: p2, r0: 1.5, r1: 1.2, mat: 'metal', color: '#16161a', kb: 3.1 }); return; } if (h.dir) { const p0 = along(h, -18, 2), p1 = along(h, 34, 2); sc.tube({ a: p0, b: along(h, 0, 1), r0: 2.2, r1: 1.6, mat: 'wood', color: '#5a3a22', kb: 3 }); sc.tube({ a: along(h, 0, 2), b: p1, r0: 1.4, r1: 1.2, mat: 'metal', color: '#1a1a1c', kb: 3.1 }); return; } sc.tube({ a: [h.x, h.y - 6, 96], b: [h.x - h.side * 1.5, h.y + 30, 58], r0: 1.6, r1: 1.4, mat: 'metal', color: '#18181a', kb: 0.6 }); },
-    rifle: (sc, a, h, o) => ITEMS.shotgun(sc, a, h, o),
-    crossbow: (sc, a, h, o) => { if (!h) return; const c = h.pose === 'aim2' ? [0, h.y + 2, h.z + 2] : h.dir ? along(h, 6, 2) : [h.x, h.y + 10, 80]; const fwd = h.pose === 'aim2' ? [0, 1, 0] : (h.dir || [0, 1, 0]); sc.tube({ a: [c[0] - fwd[0] * 16, c[1] - fwd[1] * 16, c[2]], b: [c[0] + fwd[0] * 22, c[1] + fwd[1] * 22, c[2]], r0: 1.5, r1: 1.2, mat: 'wood', color: '#4a3220', kb: 3.2 }); sc.tube({ a: [c[0] + fwd[0] * 16 - 14 * Math.abs(fwd[1]), c[1] + fwd[1] * 16 - 2 + 14 * fwd[0], c[2] + 0.5], b: [c[0] + fwd[0] * 16 + 14 * Math.abs(fwd[1]), c[1] + fwd[1] * 16 - 2 - 14 * fwd[0], c[2] + 0.5], r0: 0.9, r1: 0.9, mat: 'metal', color: '#2a2a2a', kb: 3.3 }); sc.tube({ a: [c[0], c[1], c[2] + 1.5], b: [c[0] + fwd[0] * 20, c[1] + fwd[1] * 20, c[2] + 1.5], r0: 0.4, r1: 0.4, mat: 'wood', color: '#c8b088', kb: 3.4 }); },
+    smg: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long'); const blk = o.color || '#15161a';
+      wsolid(sc, F, { t0: -8, t1: 13, w: 3.5, z0: -1, z1: 3.6, mat: 'metal', color: blk, cr: 0.9, sec: (tc) => [{ poly: wrect(-1.5, 5.5, 0.4, 1.5, tc), color: '#08090a', mat: 'metal' }, { poly: wrect(-8, 13, -0.2, 0.2, tc), color: '#3a3e44', mat: 'metal' }] });
+      wsolid(sc, F, { t0: 13, t1: 25, w: 3.8, z0: -1.5, z1: 3, mat: 'plastic', color: '#101112', cr: 1.0, rnd: 0.2, sec: (tc) => { const s = []; for (let i = 0; i < 5; i++) s.push({ poly: wrect(14.5 + i * 2, 15.6 + i * 2, -1.1, 1.1, tc), color: '#050506', mat: 'metal' }); return s; } });
+      wtube(sc, F, { t0: 25, t1: 29, r0: 0.9, zo: 1.2, color: '#0b0b0c' });
+      wtube(sc, F, { t0: 28.6, t1: 31, r0: 1.1, zo: 1.2, color: '#09090a' });
+      wsolid(sc, F, { t0: 13, t1: 20, w: 3.0, z0: -6.5, z1: -1.5, mat: 'plastic', color: '#0d0d0e', cr: 0.8 });
+      wtube(sc, F, { t0: -8, t1: -19, r0: 0.55, lat: 1.5, zo: 1.3, color: '#16171a' }); wtube(sc, F, { t0: -8, t1: -19, r0: 0.55, lat: -1.5, zo: 1.3, color: '#16171a' });
+      wsolid(sc, F, { t0: -21, t1: -19, w: 3.6, z0: -1.4, z1: 3.5, mat: 'plastic', color: '#0e0e10', cr: 0.6 });
+      wsolid(sc, F, { t0: 3, t1: 4, w: 0.9, z0: 3.6, z1: 5, color: '#0a0a0b', cr: 0.2, kb: 3.4 });
+    },
+    knife: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'short');
+      wsolid(sc, F, { t0: -9, t1: 1.5, w: 2.1, z0: -1.2, z1: 0.8, mat: 'plastic', color: '#17191b', cr: 0.9, rnd: 0.3, sec: (tc) => { const s = []; for (let i = 0; i < 5; i++) s.push({ poly: wrect(-7.5 + i * 1.6, -7.0 + i * 1.6, -0.95, 0.95, tc), color: '#08090a', mat: 'plastic' }); return s; } });
+      wsolid(sc, F, { t0: 1.5, t1: 2.5, w: 5, z0: -0.5, z1: 0.9, mat: 'metal', color: '#3a3d42', cr: 0.4 });
+      wblade(sc, F, { t0: 2.5, t1: 16.5, zo: 0.3, color: o.color || '#cfd3d8', hw: (f) => f < 0.78 ? 1.35 - 0.1 * f : 1.25 * (1 - (f - 0.78) / 0.22 * 0.97) + 0.04 });
+    },
+    machete: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long');
+      wsolid(sc, F, { t0: -10, t1: 2, w: 2.3, z0: -1.3, z1: 1, mat: 'plastic', color: '#1a1410', cr: 0.9, rnd: 0.25 });
+      wsolid(sc, F, { t0: 2, t1: 3, w: 3.4, z0: -0.4, z1: 0.9, mat: 'metal', color: '#3a3d42', cr: 0.3 });
+      wblade(sc, F, { t0: 3, t1: 52, zo: 0.2, color: o.color || '#9fa4a8', curve: 1.5, hw: (f) => f < 0.7 ? 1.9 + 1.2 * f : (f < 0.94 ? 2.74 - (f - 0.7) * 5.5 : 1.4 * (1 - (f - 0.94) / 0.06)) });
+    },
+    sword: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long'); const cv = (o.curve === undefined ? 0.5 : o.curve);
+      wsolid(sc, F, { t0: -11, t1: 3, w: 2.2, z0: -1.2, z1: 1, mat: 'leather', color: '#21160e', cr: 0.9, rnd: 0.2, sec: (tc) => { const s = []; for (let i = 0; i < 9; i++) s.push({ poly: wrect(-10 + i * 1.5, -9.6 + i * 1.5, -1.0, 1.0, tc), color: '#0e0906', mat: 'leather' }); return s; } });
+      const g = [{ t0: 3, t1: 4.6, w: 17, z0: -0.7, z1: 1.2, mat: 'gold', color: '#b08a2a', cr: 0.7 }]; g.forEach(p => wsolid(sc, F, p));
+      sc.ellipsoid({ x: wpt(F, -12, 0, 0)[0], y: wpt(F, -12, 0, 0)[1], z: wpt(F, -12, 0, 0)[2] + 0.2, rx: 1.9 * F.sc, ry: 1.9 * F.sc, rz: 1.4 * F.sc, mat: 'gold', color: '#b08a2a', kb: 3.3 });
+      wblade(sc, F, { t0: 4.6, t1: 78, zo: 0.2, color: o.color || '#d4d8dc', curve: cv * (cv > 1 ? 6 : 1), hw: (f) => f < 0.9 ? 1.9 - 0.9 * f : 1.1 * (1 - (f - 0.9) / 0.1) + 0.05 });
+    },
+    stake: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long');
+      wtube(sc, F, { t0: -3, t1: 6, r0: 1.45, r1: 1.4, mat: 'wood', color: '#8a6a44', kb: 3.2 }); wtube(sc, F, { t0: 6, t1: 20, r0: 1.4, r1: 0.9, mat: 'wood', color: '#8a6a44', kb: 3.2 }); wtube(sc, F, { t0: 20, t1: 30, r0: 0.9, r1: 0.12, mat: 'wood', color: '#6e5130', kb: 3.2 });
+      wover(sc, F, 3.6, (ctx, scn, pt, kk) => { ctx.strokeStyle = 'rgba(40,24,10,0.55)'; ctx.lineWidth = 0.14 * scn.k; for (let i = 0; i < 6; i++) { const lat = (i - 2.5) * 0.35; const A = pt(-2 + i * 0.5, lat, 1.4), B = pt(12 + i * 2.5, lat * 0.8, 1.2); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); } });
+    },
+    bat: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long'); const mat = o.mat || 'wood'; const col = o.color || '#b38a5a';
+      wtube(sc, F, { t0: -3, t1: 14, r0: 1.15, r1: 1.25, mat, color: o.grip || '#1a1a1c', kb: 3.2 });
+      wtube(sc, F, { t0: 14, t1: 34, r0: 1.25, r1: 2.0, mat, color: col, kb: 3.2 });
+      wtube(sc, F, { t0: 34, t1: 58, r0: 2.0, r1: 3.2, mat, color: col, kb: 3.2 });
+      wtube(sc, F, { t0: 58, t1: 64, r0: 3.2, r1: 2.6, mat, color: col, kb: 3.2 });
+      sc.ellipsoid({ x: wpt(F, -3.4, 0, 0)[0], y: wpt(F, -3.4, 0, 0)[1], z: wpt(F, -3.4, 0, 0)[2], rx: 1.9 * F.sc, ry: 1.9 * F.sc, rz: 1.5 * F.sc, mat, color: col, kb: 3.3 });
+      if (o.blood) wover(sc, F, 3.7, (ctx, scn, pt) => { const r = E.rng(77); for (let i = 0; i < 26; i++) { const t = 30 + r() * 33, l = (r() - 0.5) * 3.0, P = pt(t, l, 2.0), q = 0.35 + r() * 0.8; ctx.fillStyle = 'rgba(' + (84 + (r() * 40 | 0)) + ',8,10,' + (0.55 + r() * 0.35) + ')'; ctx.beginPath(); ctx.ellipse(P[0], P[1], q * scn.k, q * 1.5 * scn.k, 0, 0, 7); ctx.fill(); } const A = pt(44, 0, 2.0), B = pt(63, 0, 2.0); ctx.strokeStyle = 'rgba(70,6,8,0.5)'; ctx.lineWidth = 1.6 * scn.k; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); });
+    },
+    pipe: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long');
+      wtube(sc, F, { t0: -3, t1: 55, r0: 1.5, mat: 'metal', color: '#706c68', kb: 3.2 }); wtube(sc, F, { t0: 55, t1: 57, r0: 1.75, mat: 'metal', color: '#5a5754', kb: 3.25 }); wtube(sc, F, { t0: -3, t1: -1.5, r0: 1.75, mat: 'metal', color: '#5a5754', kb: 3.25 });
+      wover(sc, F, 3.6, (ctx, scn, pt) => { ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 0.2 * scn.k; const A = pt(2, -0.5, 1.5), B = pt(52, -0.5, 1.5); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); ctx.strokeStyle = 'rgba(70,40,20,0.35)'; for (let i = 0; i < 8; i++) { const t = 6 + i * 6.3; const A2 = pt(t, -1, 1.4), B2 = pt(t + 1.4, 0.8, 1.4); ctx.beginPath(); ctx.moveTo(A2[0], A2[1]); ctx.lineTo(B2[0], B2[1]); ctx.stroke(); } });
+    },
+    crowbar: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long'); const col = '#8a1c16';
+      wtube(sc, F, { t0: -2, t1: 56, r0: 0.95, mat: 'metal', color: col, kb: 3.2, spec: 0.7 });
+      wtube(sc, F, { t0: 56, t1: 61, r0: 0.95, r1: 1.0, lat: 0, mat: 'metal', color: col, kb: 3.2 });
+      wsolid(sc, F, { t0: -3.5, t1: -0.5, w: 3.0, z0: -0.7, z1: 0.7, mat: 'metal', color: '#6a6e72', cr: 0.3, kb: 3.3 });
+      E.chain(sc, [[...wpt(F, 56, 0, 0), 0.95 * F.sc], [...wpt(F, 60, 1.4, 0), 0.95 * F.sc], [...wpt(F, 63, 3.8, 0), 0.8 * F.sc], [...wpt(F, 63.5, 5.6, 0), 0.5 * F.sc]], { mat: 'metal', color: col, kb: 3.3 });
+      wsolid(sc, F, { t0: 63, t1: 65, w: 2.4, z0: -0.5, z1: 0.5, mat: 'metal', color: '#6a6e72', cr: 0.2, kb: 3.3, lat: 6.2 });
+    },
+    cleaver: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'short');
+      wsolid(sc, F, { t0: -9, t1: 1, w: 2.3, z0: -1.2, z1: 0.9, mat: 'wood', color: '#3a2514', cr: 0.9, rnd: 0.25 });
+      wsolid(sc, F, { t0: 1, t1: 2, w: 2.2, z0: -0.4, z1: 0.8, mat: 'metal', color: '#6a6e72', cr: 0.3 });
+      wblade(sc, F, { t0: 2, t1: 24, zo: 0.2, color: '#b4b8bc', curve: 0.8, hw: (f) => f < 0.1 ? 2 + f * 20 : f < 0.9 ? 4.3 : 4.3 * (1 - (f - 0.9) / 0.1 * 0.5) });
+    },
+    sickle: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'short');
+      wsolid(sc, F, { t0: -8, t1: 1, w: 2.2, z0: -1.1, z1: 0.9, mat: 'wood', color: '#4a3220', cr: 0.9, rnd: 0.25 });
+      wblade(sc, F, { t0: 1, t1: 28, zo: 0.2, color: '#b0b4b6', curve: 14, hw: (f) => f < 0.85 ? 1.25 - 0.25 * f : 1.05 * (1 - (f - 0.85) / 0.15) + 0.04 });
+    },
+    shotgun: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long'); const wood = o.stock || '#5a3a22'; const poly = o.stockMat === 'plastic';
+      const stockMat = poly ? 'plastic' : 'wood';
+      wsolid(sc, F, { t0: -27, t1: -7, w: 3.5, z0: -2.2, z1: 2.0, mat: stockMat, color: wood, cr: 1.0, rnd: 0.35 });
+      wsolid(sc, F, { t0: -28.2, t1: -26.8, w: 3.6, z0: -2.6, z1: 2.2, mat: 'leather', color: '#0e0b09', cr: 0.5 });
+      wsolid(sc, F, { t0: -8, t1: 6, w: 3.5, z0: -1.5, z1: 2.8, mat: 'metal', color: '#1a1b1e', cr: 0.9, sec: (tc) => [{ poly: wrect(-3, 3, 0.5, 1.6, tc), color: '#08090a', mat: 'metal' }, { poly: wrect(-8, 6, -0.12, 0.12, tc), color: '#44484e', mat: 'metal' }] });
+      wtube(sc, F, { t0: 6, t1: 46, r0: 1.2, zo: 1.4, color: '#17181b', spec: 0.7 });
+      wtube(sc, F, { t0: 6, t1: 38, r0: 1.0, zo: -0.8, color: '#101113' });
+      wsolid(sc, F, { t0: 10, t1: 24, w: 3.9, z0: -2.4, z1: 0.9, mat: stockMat, color: wood, cr: 1.0, rnd: 0.3, sec: (tc) => { const s = []; for (let i = 0; i < 7; i++) s.push({ poly: wrect(11 + i * 1.8, 11.5 + i * 1.8, -1.5, 1.5, tc), color: poly ? '#050506' : '#2a1608', mat: stockMat }); return s; } });
+      wsolid(sc, F, { t0: 45, t1: 46, w: 0.6, z0: 2.4, z1: 3.1, color: '#c8b070', mat: 'gold', cr: 0.2, kb: 3.4 });
+      wover(sc, F, 3.6, (ctx, scn, pt) => { ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 0.12 * scn.k; for (let i = 0; i < 14; i++) { const A = pt(7 + i * 2.7, -0.5, 2.55), B = pt(7.6 + i * 2.7, 0.5, 2.55); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); } });
+    },
+    rifle: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long'); const tact = o.stockMat === 'plastic' || o.tactical;
+      if (tact) {
+        const blk = '#15161a';
+        wsolid(sc, F, { t0: -28, t1: -10, w: 3.3, z0: -3, z1: 2.8, mat: 'plastic', color: o.stock || '#1a1a1c', cr: 0.9, rnd: 0.3 });
+        wsolid(sc, F, { t0: -29, t1: -27.5, w: 3.5, z0: -3.2, z1: 3, mat: 'leather', color: '#0b0b0c', cr: 0.4 });
+        wsolid(sc, F, { t0: -10, t1: 9, w: 3.7, z0: -1.5, z1: 3.7, mat: 'metal', color: blk, cr: 0.8, sec: (tc) => [{ poly: wrect(-2, 4.5, 0.6, 1.7, tc), color: '#08090a', mat: 'metal' }, { poly: wrect(-9.5, 8.5, -0.1, 0.1, tc), color: '#44484e', mat: 'metal' }, { poly: wrect(-9, -2.5, -1.7, -0.5, tc), color: '#222428', mat: 'metal' }] });
+        wsolid(sc, F, { t0: 9, t1: 32, w: 4.0, z0: -1.8, z1: 3.4, mat: 'plastic', color: '#17181b', cr: 1.1, rnd: 0.2, sec: (tc) => { const s = []; for (let i = 0; i < 7; i++) s.push({ poly: wrect(10.5 + i * 3, 11.4 + i * 3, -1.3, 1.3, tc), color: '#050506', mat: 'plastic' }); return s; } });
+        wsolid(sc, F, { t0: 9, t1: 32, w: 1.5, z0: 3.4, z1: 4.0, mat: 'metal', color: '#0e0f12', cr: 0.2, kb: 3.3, sec: (tc) => { const s = []; for (let i = 0; i < 11; i++) s.push({ poly: wrect(9.4 + i * 2.05, 10.0 + i * 2.05, -0.75, 0.75, tc), color: '#2e3036', mat: 'metal' }); return s; } });
+        wtube(sc, F, { t0: 32, t1: 41, r0: 0.78, zo: 1.2, color: '#0e0f11', spec: 0.7 });
+        wtube(sc, F, { t0: 38, t1: 44, r0: 1.05, zo: 1.2, color: '#09090b' });
+        wsolid(sc, F, { t0: 36, t1: 37.2, w: 0.7, z0: 3.4, z1: 5.2, color: '#08090a', cr: 0.2, kb: 3.4 });
+        wsolid(sc, F, { t0: -3, t1: 5, w: 3.0, z0: 3.7, z1: 7.0, mat: 'metal', color: '#101114', cr: 0.8, kb: 3.4, sec: (tc) => [{ poly: wrect(4.0, 5, -1.2, 1.2, tc), color: '#2a4a6a', mat: 'plastic' }, { poly: wrect(-3, -2.2, -1.1, 1.1, tc), color: '#07080a', mat: 'metal' }] });
+      } else {
+        const wood = o.stock || '#6a4428';
+        wsolid(sc, F, { t0: -30, t1: -8, w: 3.4, z0: -3, z1: 2.3, mat: 'wood', color: wood, cr: 1.0, rnd: 0.35 });
+        wsolid(sc, F, { t0: -31.2, t1: -29.8, w: 3.5, z0: -3.4, z1: 2.4, mat: 'leather', color: '#100b08', cr: 0.5 });
+        wsolid(sc, F, { t0: -8, t1: 10, w: 3.0, z0: -1.2, z1: 2.8, mat: 'metal', color: '#1a1b1e', cr: 0.9 });
+        wtube(sc, F, { t0: -2, t1: 0.5, r0: 0.5, lat: 2.5, zo: 2.2, color: '#9a9ca0' }); wtube(sc, F, { t0: 0.5, t1: 0.5, r0: 0.5, lat: 2.5, zo: 2.2 });
+        sc.ellipsoid({ x: wpt(F, -1.5, 3.7, 2.2)[0], y: wpt(F, -1.5, 3.7, 2.2)[1], z: wpt(F, -1.5, 3.7, 2.2)[2], rx: 0.9, ry: 0.9, rz: 0.9, mat: 'metal', color: '#9a9ca0', kb: 3.4 });
+        wsolid(sc, F, { t0: 10, t1: 36, w: 3.2, z0: -1.8, z1: 1.2, mat: 'wood', color: wood, cr: 1.0, rnd: 0.3 });
+        wtube(sc, F, { t0: 10, t1: 62, r0: 0.95, r1: 0.8, zo: 2.0, color: '#17181b', spec: 0.7 });
+        wtube(sc, F, { t0: 3, t1: 6, r0: 1.8, zo: 5.4, color: '#0e0f12', kb: 3.5 }); wtube(sc, F, { t0: -5, t1: 14, r0: 1.5, zo: 5.4, color: '#14151a', kb: 3.45 });
+        wsolid(sc, F, { t0: 22, t1: 42, w: 1.7, z0: 2.5, z1: 3.2, mat: 'metal', color: '#0e0f12', cr: 0.2, kb: 3.3 });
+        wover(sc, F, 3.7, (ctx, scn, pt) => { const A = pt(14, 0, 6.9); ctx.fillStyle = 'rgba(120,180,230,0.55)'; ctx.beginPath(); ctx.ellipse(A[0], A[1], 1.2 * scn.k, 0.7 * scn.k, 0, 0, 7); ctx.fill(); });
+      }
+    },
+    crossbow: (sc, a, h, o) => {
+      if (!h) return; const F = wF(h, 'long'); const wood = '#4a3220';
+      wsolid(sc, F, { t0: -22, t1: 18, w: 3.0, z0: -1.5, z1: 1.8, mat: 'wood', color: wood, cr: 1.0, rnd: 0.2, sec: (tc) => [{ poly: wrect(-2, 16, -0.35, 0.35, tc), color: '#15110d', mat: 'wood' }] });
+      wsolid(sc, F, { t0: -23, t1: -21.4, w: 3.1, z0: -1.7, z1: 2, mat: 'leather', color: '#0e0b09', cr: 0.4 });
+      wsolid(sc, F, { t0: 14, t1: 19, w: 2.2, z0: 1.8, z1: 2.8, mat: 'metal', color: '#2a2a2e', cr: 0.4, kb: 3.3 });
+      wtube(sc, F, { t0: 17, t1: 24, r0: 0.35, zo: 2.4, color: '#c8b088', kb: 3.35 });
+      wtube(sc, F, { t0: 24, t1: 26, r0: 0.5, r1: 0.1, zo: 2.4, color: '#9aa0a4', kb: 3.35 });
+      E.chain(sc, [[...wpt(F, 19, 0, 0), 1.0], [...wpt(F, 20, 7, 0), 0.8], [...wpt(F, 17, 17, 0), 0.7], [...wpt(F, 12, 23, 0), 0.5]], { mat: 'wood', color: '#2c2118', kb: 3.2 });
+      E.chain(sc, [[...wpt(F, 19, 0, 0), 1.0], [...wpt(F, 20, -7, 0), 0.8], [...wpt(F, 17, -17, 0), 0.7], [...wpt(F, 12, -23, 0), 0.5]], { mat: 'wood', color: '#2c2118', kb: 3.2 });
+      wover(sc, F, 3.7, (ctx, scn, pt) => { ctx.strokeStyle = 'rgba(225,215,190,0.9)'; ctx.lineWidth = 0.14 * scn.k; ctx.beginPath(); let p = pt(12, 23, 0.6); ctx.moveTo(p[0], p[1]); p = pt(2, 0, 2.4); ctx.lineTo(p[0], p[1]); p = pt(12, -23, 0.6); ctx.lineTo(p[0], p[1]); ctx.stroke(); const s = pt(22, 0, 0); ctx.strokeStyle = '#6a6e72'; ctx.lineWidth = 0.4 * scn.k; ctx.beginPath(); ctx.ellipse(s[0], s[1] + 1 * scn.k, 1.6 * scn.k, 2.0 * scn.k, 0, 0, 7); ctx.stroke(); });
+    },
     briefcase: (sc, a, h, o) => { if (!h) return; const list = []; for (let z = 50; z <= 77; z += 1.2) list.push({ x: h.x + h.side * 1.6, y: h.y + 1, z, rx: 4.0, ry: 16, shape: 'rect', mat: 'leather', color: o.color || '#2a1a10', kb: 0.4 }); list.forEach((s, i) => { s.alpha = i === list.length - 1 ? 1.25 : 0; s.ry = 16; s.rx = 4.2; s.cr = 1; sc.slice(s); }); sc.tube({ a: [h.x, h.y - 3, 81], b: [h.x, h.y + 5, 81], r0: 0.7, r1: 0.7, mat: 'leather', color: '#140c08', kb: 0.5 }); },
     bag: (sc, a, h, o) => { if (!h) return; sc.ellipsoid({ x: h.x + h.side * 1.5, y: h.y + 4, z: 66, rx: 4, ry: 11, rz: 8, mat: o.mat || 'leather', color: o.color || '#3a0a14', kb: 0.4 }); },
     book: (sc, a, h, o) => { if (!h) return; const c = h.dir ? along(h, 2, 3) : [h.x, h.y + 3, 80]; const list = []; for (let z = c[2] - 2; z <= c[2] + 2; z += 0.7) list.push({ x: c[0] - (h.side || 1) * 3, y: c[1], z, rx: 9, ry: 7, shape: 'rect', cr: 0.4, mat: 'leather', color: o.color || '#3a1010', kb: 3.5 }); list.forEach((s, i) => { s.alpha = i === list.length - 1 ? 1.3 : 0; if (i === list.length - 1) s.sectors = [{ poly: [[-0.4, -8], [0.4, -8], [0.4, 8], [-0.4, 8]], color: '#c9a43a', mat: 'gold' }]; sc.slice(s); }); },
@@ -1635,7 +1901,6 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
     cross: (sc, a, h, o) => { if (!h) return; const c = h.dir ? along(h, 1, 4) : [h.x, h.y + 4, 82]; sc.tube({ a: [c[0], c[1], c[2] - 4], b: [c[0], c[1], c[2] + 11], r0: 0.8, r1: 0.8, mat: o.mat || 'gold', color: o.color || '#d4b040', kb: 3.6, glow: o.glow }); sc.tube({ a: [c[0] - 4, c[1], c[2] + 6], b: [c[0] + 4, c[1], c[2] + 6], r0: 0.8, r1: 0.8, mat: o.mat || 'gold', color: o.color || '#d4b040', kb: 3.7, glow: o.glow }); if (o.glow) sc.over((ctx, scn) => { const [X, Y] = scn.P(c[0], c[1], c[2] + 5); const k = scn.ks(c[2]); ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(X, Y, 0, X, Y, 13 * k); g.addColorStop(0, 'rgba(255,240,180,0.75)'); g.addColorStop(0.4, 'rgba(255,230,150,0.25)'); g.addColorStop(1, 'rgba(255,220,120,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(X, Y, 13 * k, 0, 7); ctx.fill(); ctx.restore(); }); },
     mic: (sc, a, h, o) => { if (!h) return; const c = h.dir ? along(h, 0, 1) : [h.x, h.y + 3, 82]; const d = h.pose === 'mic' ? [-h.side * 0.25, -0.35, 0.9] : (h.dir || [0, 0.5, 0.8]); sc.tube({ a: c, b: [c[0] + d[0] * 8, c[1] + d[1] * 8, c[2] + d[2] * 8], r0: 0.9, r1: 1.1, mat: 'metal', color: '#222', kb: 3.6 }); sc.ellipsoid({ x: c[0] + d[0] * 10, y: c[1] + d[1] * 10, z: c[2] + d[2] * 10, rx: 2, ry: 2, rz: 2, mat: 'metal', color: '#9a9a9a', kb: 3.7 }); },
     doll: (sc, a, h, o) => { if (!h) return; sc.ellipsoid({ x: h.x + h.side * 0.5, y: h.y + 4, z: 62, rx: 3, ry: 2.2, rz: 8, mat: 'cotton', color: '#c9b7a0', kb: 0.4 }); sc.ellipsoid({ x: h.x + h.side * 0.5, y: h.y + 4.4, z: 72, rx: 2.6, ry: 2.6, rz: 2.8, mat: 'skin', color: '#efe0d4', kb: 0.45 }); },
-    crowbar: (sc, a, h, o) => { if (!h) return; E.chain(sc, [[h.x, h.y + 1, 86, 0.9], [h.x - h.side * 1, h.y + 26, 58, 0.9], [h.x - h.side * 3, h.y + 30, 57, 0.7]], { mat: 'metal', color: '#7a1a14', kb: 0.6 }); },
     orbstaff: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 1.5, 4], b: [h.x, h.y + 1.5, 178], r0: 1.3, r1: 1.5, mat: 'wood', color: '#3a2618', kb: 1 }); sc.ellipsoid({ x: h.x, y: h.y + 1.5, z: 182, rx: 3.2, ry: 3.2, rz: 3.2, mat: 'plastic', color: o.color || '#6ad0ff', kb: 1.1, glow: [o.color || '#6ad0ff', 0.6] }); sc.over((ctx, scn) => { const [X, Y] = scn.P(h.x, h.y + 1.5, 182); const k = scn.ks(182); ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(X, Y, 0, X, Y, 13 * k); g.addColorStop(0, css(o.color || '#6ad0ff', 0.75)); g.addColorStop(0.4, css(o.color || '#6ad0ff', 0.25)); g.addColorStop(1, css(o.color || '#6ad0ff', 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(X, Y, 13 * k, 0, 7); ctx.fill(); ctx.restore(); }); },
     staff: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 1.5, 4], b: [h.x, h.y + 1.5, 175], r0: 1.4, r1: 1.6, mat: 'wood', color: o.color || '#4a3420', kb: 1 }); if (o.top) o.top(sc, [h.x, h.y + 1.5, 178]); },
     scythe: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 1.5, 10], b: [h.x, h.y + 3, 180], r0: 1.4, r1: 1.4, mat: 'wood', color: '#3a2a1a', kb: 1 }); sc.tube({ a: [h.x, h.y + 3, 178], b: [h.x - h.side * 40, h.y + 12, 170], r0: 2.2, r1: 0.3, mat: 'metal', color: '#9aa0a4', kb: 1.1, flat: true }); },
@@ -1643,10 +1908,9 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
     head: (sc, a, h, o) => { if (!h) return; sc.ellipsoid({ x: h.x + h.side * 2, y: h.y + 4, z: 60, rx: 7.5, ry: 9.5, rz: 11, mat: 'skin', color: o.color || '#b0a090', kb: 0.4 }); },
     leash: (sc, a, h, o) => { if (!h) return; sc.custom(sc.key(70, h.y + 8) + 1, (ctx, scn) => { const [X, Y] = scn.P(h.x, h.y + 3, 74); const [X2, Y2] = scn.P(h.x + (o.dx || 0), h.y + (o.dy || 40), 50); ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 0.5 * scn.k; ctx.beginPath(); ctx.moveTo(X, Y); ctx.quadraticCurveTo((X + X2) / 2, (Y + Y2) / 2 + 10, X2, Y2); ctx.stroke(); }); },
     rosary: (sc, a, h, o) => { if (!h) return; sc.custom(sc.key(70, h.y + 5) + 1, (ctx, scn) => { const k = scn.k; for (let i = 0; i < 12; i++) { const [X, Y] = scn.P(h.x - h.side * Math.sin(i / 3) * 1, h.y + 3 + i * 0.8, 76 - i * 1.4); ctx.fillStyle = '#4a2a18'; ctx.beginPath(); ctx.arc(X, Y, 0.45 * k, 0, 7); ctx.fill(); } const [X, Y] = scn.P(h.x, h.y + 13, 58); ctx.fillStyle = '#c8a040'; ctx.fillRect(X - 0.3 * k, Y - 1.2 * k, 0.6 * k, 2.4 * k); ctx.fillRect(X - 0.9 * k, Y - 0.6 * k, 1.8 * k, 0.5 * k); }); },
-    cleaver: (sc, a, h, o) => { if (!h) return; sc.tube({ a: [h.x, h.y + 3, 77], b: [h.x - h.side * 0.3, h.y + 13, 66], r0: 2.6, r1: 2.6, mat: 'metal', color: '#9da1a4', kb: 0.6, flat: true }); },
-    sickle: (sc, a, h, o) => { if (!h) return; E.chain(sc, [[h.x, h.y + 3, 77, 0.9], [h.x - h.side * 2, h.y + 10, 70, 0.8], [h.x - h.side * 5, h.y + 13, 72, 0.5], [h.x - h.side * 6, h.y + 10, 75, 0.15]], { mat: 'metal', color: '#b0b4b6', kb: 0.6 }); },
     tray: (sc, a, h, o) => { if (!h) return; const c = h.dir ? along(h, 2, 3) : [h.x, h.y + 4, 112]; sc.slice({ x: c[0] - (h.side || 1) * 4, y: c[1], z: c[2], rx: 11, ry: 11, mat: 'metal', color: '#b8b8b8', alpha: 1.3, kb: 3.6 }); sc.tube({ a: [c[0] - (h.side || 1) * 6, c[1] - 2, c[2]], b: [c[0] - (h.side || 1) * 6, c[1] - 2, c[2] + 9], r0: 1.6, r1: 1.4, mat: 'plastic', color: '#3a6a3a', kb: 3.7, opacity: 0.9 }); },
   };
+  for (const k of Object.keys(WSCALE)) { const f0 = ITEMS[k]; if (!f0) continue; ITEMS[k] = function (...args) { if (WDEPTH > 0) return f0.apply(this, args); WDEPTH++; WSC = WSCALE[k]; try { return f0.apply(this, args); } finally { WDEPTH--; WSC = 1; } }; }
   function flame(ctx, sc, p, s) {
     const [X, Y] = sc.P(...p); const k = sc.k * s;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -1655,8 +1919,8 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
     ctx.restore();
   }
 
-  for (const k of Object.keys(X)) { const f = X[k]; if (typeof f !== 'function') continue; X[k] = function (...args) { const r = f.apply(X, args); if (typeof r === 'function') r._x = { name: k, args }; return r; }; }
-  return { DET, buildHuman, emitStack, covering, GAR, V, X, ITEMS, HATS, HEADS, HAIR_STYLES, SKIN, HAIR, star, flame, torsoKeys };
+  for (const k of Object.keys(X)) { const f = X[k]; if (typeof f !== 'function') continue; X[k] = function (...args) { let r = f.apply(X, args); if (typeof r === 'function') { if (k === 'item') { const orig = r; r = function (sc, a) { if (FLAGS.log) FLAGS.log.push(args[0] + ':' + (args[1] < 0 ? 'R' : 'L')); if (itemKilled(args[0])) return; return orig.call(this, sc, a); }; } r._x = { name: k, args }; } return r; }; }
+  return { FLAGS, WEAPONS, DET, buildHuman, emitStack, covering, GAR, V, X, ITEMS, HATS, HEADS, HAIR_STYLES, SKIN, HAIR, star, flame, torsoKeys };
 }));
 
 </script>
@@ -2359,6 +2623,10 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
   add('anselmo_giovanni', 'Ансельмо Джованни', 'main', H({ plainEyes: true, skin: SKIN.pale, hair: { style: 'slick', color: HAIR.black }, outfit: [GAR.shirt('#ece8df'), GAR.pants('#0c0c0e'), GAR.overcoat('#0b0b0d', { z0: 34, zB: 112, flare: 3, tie: '#4a0c14', inside: '#ece8df' }), Object.assign(GAR.scarf('#d8d2c4'), { mat: 'satin', torso: undefined, neck: [146, 154, 0.9] })], gloves: { mat: 'leather', color: '#0a0a0a' }, shoes: { type: 'dress', color: '#0a0a0a' }, extras: [X.buttons([108, 100, 92], '#050505', -3.2)] }));
   add('jason_crowley', 'Джейсон Кроули', 'main', H({ plainEyes: true, skin: SKIN.nosf, headType: 'nosferatu', build: { h: 1.08, w: 1.2, muscle: 1.4, arm: 1.35, sh: 1.12, ch: 1.12, hunch: 0.35 }, claws: '#3a3020', handColor: '#a8a292', outfit: [GAR.tank('#232322'), GAR.cargo('#2a2a24'), GAR.leather('#14100e', { open: 6 })], hat: { type: 'beanie', color: '#1c1c20' }, shoes: { type: 'combat', color: '#0e0e0e' }, extras: [nosLongHair('#2a1c14', 128), cigTeeth, nosShades(), X.chain('#b8b8c0'), veins('rgba(60,30,70,0.45)')] }));
 
+  const vkidFlannel = (color) => ({ name: 'flannel', det: ['shoulder', 'back', 'folds'], mat: 'cotton', color, torso: [88, 150.2, 0.95], arms: [90.5, 148.5, 0.8], neck: [147, 152, 0.9], sector: V.combine(V.open(3.4, 88, 150), (part, z, d) => { if (part !== 'torso' && part !== 'arms') return null; const out = []; const R = d.rx + 4, Y = d.ry + 4; for (let i = -6; i <= 6; i++) { out.push({ poly: [[i * 4.4 - 0.7, -Y], [i * 4.4 + 0.7, -Y], [i * 4.4 + 0.7, Y], [i * 4.4 - 0.7, Y]], color: 'rgba(175,175,185,0.55)', mat: 'cotton' }); out.push({ poly: [[-R, i * 4.4 - 0.7], [R, i * 4.4 - 0.7], [R, i * 4.4 + 0.7], [-R, i * 4.4 + 0.7]], color: 'rgba(175,175,185,0.42)', mat: 'cotton' }); } return out; }) });
+  const mouthCig = (sc, a) => { const hd = a.head; const z = hd.z - 3.6; const y0 = hd.y + hd.ry * 0.93; sc.tube({ a: [-0.8, y0, z], b: [-2.2, y0 + 3.8, z - 0.3], r0: 0.42, r1: 0.42, mat: 'plain', color: '#efe8dc', kb: 40 }); sc.custom(sc.key(z, y0 + 4) + 40, (ctx, scn) => { const [X0, Y0] = scn.P(-2.3, y0 + 4, z - 0.3); ctx.fillStyle = '#ff6a1a'; ctx.shadowColor = '#ff4400'; ctx.shadowBlur = 5; ctx.beginPath(); ctx.arc(X0, Y0, 1.1, 0, 7); ctx.fill(); }); };
+  add('vkid', 'Вкид', 'main', H({ plainEyes: true, skin: '#cfc3b8', build: { h: 1.04, w: 1.04, muscle: 0.8, arm: 1.0 }, hair: { style: 'bun', color: '#2a1c14' }, beard: { type: 'stubble', color: '#2a201a' }, outfit: [GAR.shirt('#8e8998'), GAR.pants('#141416'), GAR.belt('#1a1410'), vkidFlannel('#25262a'), GAR.leather('#0f0d0c', { open: 11 })], shoes: { type: 'combat', color: '#0c0b0a' }, extras: [X.sunglasses('#0a0a0c'), X.buckle('#9a9a9a'), X.item('bat', -1, { blood: true, color: '#6a4228', grip: '#2a1c12' })] }), undefined, 1, 'Бейсбольная бита · косуха');
+  add('vas', 'Вась', 'main', H({ plainEyes: true, skin: '#d4c6bc', build: { h: 1.03, w: 0.96, muscle: 0.3, arm: 0.95 }, hair: { style: 'bob', color: '#3a3128' }, outfit: [GAR.shirt('#5a1420'), GAR.pants('#0e0e10'), GAR.belt('#141110'), GAR.suitJacket('#0b0b0d', { inside: '#5a1420', wF: 6.2 })], shoes: { type: 'dress', color: '#0c0a0a' }, extras: [] }), undefined, 1, 'Бледный · тёмный пиджак');
   add('slenderman', 'Слендермен', 'main', (sc) => {
     Cr.tentacles(sc, { n: 9, L: 96, w: 5.2, color: '#030304', glow: 'rgba(0,0,0,0.7)', rim: 'rgba(210,210,215,0.3)', seed: 33 });
     const a = H({ plainEyes: true, skin: '#e9e7e2', skinMat: 'skin', build: { h: 1.3, w: 0.8, sh: 0.92, arm: 1.35, leg: 1.2, muscle: 0, hunch: 0.15, head: 0.96 }, hair: { style: 'bald' }, face: { none: true }, handColor: '#e2e0da', claws: '#d8d6d0',
@@ -2385,7 +2653,6 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
   add('diana_vick', 'Диана Вик («Никки-Кусок»)', 'nbn', H({ plainEyes: true, sex: 'f', skin: SKIN.fair, build: { w: 1.12, belly: 3 }, hair: { style: 'bun', color: '#6a5a48' }, outfit: [GAR.shirt('#5a6a82'), GAR.pants('#3a3228')], shoes: { type: 'boots', color: '#2a1e14' } }), undefined, 1, 'Вентру-антитрибу · Камарилья');
   add('jezebel', 'Джезебель', 'nbn', H({ plainEyes: true, sex: 'f', skin: SKIN.tan, build: { h: 1.1, w: 0.95, hunch: 0.3 }, hair: { style: 'long', color: '#3a2a1c', len: 126, volume: 1.2 }, claws: '#2a2018', outfit: [GAR.tshirt('#7a7a6a'), GAR.jeans('#3a3a32'), GAR.leather('#3a2a1c', { open: 3 })], shoes: { type: 'boots', color: '#2a1a10' } }), undefined, 1, 'Гангрел');
   add('david_morgan', 'Дэвид Морган', 'nbn', H({ plainEyes: true, skin: SKIN.fair, build: { h: 0.97, w: 1.05, muscle: 0.5 }, hair: { style: 'messy', color: HAIR.brown }, outfit: [GAR.tshirt('#262626'), GAR.cargo('#2a2a2e')], shoes: { type: 'sneakers', color: '#3a3a3c' }, extras: [X.item('bat', -1)] }), undefined, 1, 'Малкавианин');
-  add('david_morgan_nobat', 'Дэвид Морган (без биты)', 'nbn', H({ plainEyes: true, skin: SKIN.fair, build: { h: 0.97, w: 1.05, muscle: 0.5 }, hair: { style: 'messy', color: HAIR.brown }, outfit: [GAR.tshirt('#262626'), GAR.cargo('#2a2a2e')], shoes: { type: 'sneakers', color: '#3a3a3c' } }), undefined, 1, 'Малкавианин');
   add('carter_vandervelden', 'Картер Вандервейден', 'nbn', H({ plainEyes: true, skin: SKIN.fair, hair: { style: 'curly', color: '#a89060' }, outfit: [GAR.shirt('#f0f0f4'), GAR.pants('#1c2230'), GAR.suitJacket('#1c2230', { tie: '#6a1a2a' })], shoes: { type: 'dress', color: '#120c0a' }, extras: [X.item('briefcase', -1)] }), undefined, 1, 'Малкавианин · Князь города');
   add('adelaide_davis', 'Аделаида Дэвис', 'nbn', H({ plainEyes: true, sex: 'f', skin: SKIN.pale, build: { h: 0.98, w: 0.86, hunch: 0.2 }, hair: { style: 'curly', color: '#5a4030', volume: 0.8 }, outfit: [GAR.gown('#5a3a4a')], shoes: { type: 'boots', color: '#1a1214' }, extras: [X.item('cane', -1, { color: '#d8ccd0' })] }), undefined, 1, 'Малкавианка');
   add('calebros', 'Калеброс', 'nbn', H({ plainEyes: true, skin: SKIN.nosf, headType: 'nosferatu', build: { h: 0.92, w: 0.95, hunch: 0.9 }, claws: '#3a3020', handColor: '#a8a292', outfit: [GAR.sweater('#403c36'), GAR.pants('#2a2a2a')], shoes: { type: 'dress', color: '#14100c' }, extras: [X.item('book', -1)] }), undefined, 1, 'Носферату · бывший Князь');
@@ -2645,55 +2912,9 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
     sc.post = (layer, N) => { const out = E.canvas(N, N); const c = out.getContext('2d'); c.shadowColor = 'rgba(140,60,255,0.8)'; c.shadowBlur = N * 0.02; c.drawImage(layer, 0, 0); return out; };
   }
 
-  add('alan_person_v1', 'Алан Персон (версия 1)', 'main', H({ skin: SKIN.light, outfit: [GAR.tshirt('#2a2a2a'), GAR.jeans('#2e3a4a'), GAR.belt(), GAR.biker('#151210')], shoes: { type: 'boots', color: '#1a1410' }, hat: { type: 'helmet', color: '#101012', stripe: '#8a1010' }, gloves: { mat: 'leather', color: '#111' }, extras: [X.buckle()] }));
-  add('henry_chapman_v1', 'Генри Чапман (версия 1)', 'main', H({ skin: SKIN.fair, hair: { style: 'slick', color: HAIR.blond }, outfit: [GAR.shirt('#f2f1ec'), GAR.pants('#111113'), GAR.suitJacket('#141417', { tie: '#0b0b0d' })], shoes: { type: 'dress' }, extras: [X.buttons([110.5, 102])] }));
-  add('desmond_mckay_v1', 'Дезмонд Лерой Маккей (версия 1)', 'main', H({ skin: SKIN.brown, hair: { style: 'short', color: HAIR.black }, outfit: [GAR.shirt('#6a1a7a', { mat: 'satin' }), GAR.pants('#1a1a1a'), GAR.furcoat('#16141a', { chain: true })], shoes: { type: 'dress', color: '#e8e2d6' }, hat: { type: 'fedora', color: '#4a1640', band: '#0c0c0c', brim: 11.5, feather: '#d8c060' }, extras: [X.chain(), X.sunglasses(), X.item('cane', -1)] }));
-  add('john_grammer_v1', 'Джон Граммэр (версия 1)', 'main', H({ skin: SKIN.light, build: { w: 0.86, arm: 0.82, leg: 0.88, sh: 0.95 }, hair: { style: 'bald' }, outfit: [GAR.tshirt('#c8c8c4'), GAR.trackpants('#202024', { stripe: '#e0e0e0' }), GAR.hoodie('#5a5f66', { zip: true })], shoes: { type: 'sneakers', color: '#e8e8e4', accent: '#1d3a8a' } }));
-  add('mike_ross_v1', 'Майк Росс (версия 1)', 'main', H({ skin: SKIN.light, hair: { style: 'short', color: HAIR.dark }, outfit: [GAR.shirt('#eef0f2'), GAR.pants('#5d6066'), GAR.suitJacket('#5f6268', { tie: '#3a1218' })], shoes: { type: 'dress', color: '#2a1a12' }, extras: [X.buttons([110.5, 102])] }));
-  add('anselmo_giovanni_v1', 'Ансельмо Джованни (версия 1)', 'main', H({ skin: SKIN.pale, hair: { style: 'slick', color: HAIR.black }, outfit: [GAR.shirt('#ece8df'), GAR.pants('#0c0c0e'), GAR.overcoat('#0b0b0d', { z0: 34, zB: 112, flare: 3, tie: '#4a0c14', inside: '#ece8df' }), Object.assign(GAR.scarf('#d8d2c4'), { mat: 'satin', torso: undefined, neck: [146, 154, 0.9] })], gloves: { mat: 'leather', color: '#0a0a0a' }, shoes: { type: 'dress', color: '#0a0a0a' }, extras: [X.buttons([108, 100, 92], '#050505', -3.2)] }));
   add('jason_crowley_v1', 'Джесон Кроули (версия 1)', 'main', H({ skin: SKIN.nosf, headType: 'nosferatu', build: { h: 1.08, w: 1.2, muscle: 1.4, arm: 1.35, sh: 1.12, ch: 1.12, hunch: 0.35 }, claws: '#3a3020', handColor: '#a8a292', outfit: [GAR.tank('#232322'), GAR.cargo('#2a2a24'), GAR.vest('#121010', { w: 6.5 })], hat: { type: 'beanie', color: '#1c1c20' }, shoes: { type: 'combat', color: '#0e0e0e' }, extras: [nosLongHair('#2a1c14', 128), cigTeethV1, nosShades(), X.chain('#b8b8c0'), veins('rgba(60,30,70,0.45)')] }));
   add('matteo_ghost_v1', 'Маттео (версия 1)', 'main', (sc) => { H({ skin: '#c8d8e0', hair: { style: 'short', color: '#8a9aa8' }, outfit: [GAR.shirt('#9aa088'), GAR.pants('#7a806a', { mat: 'wool' }), GAR.uniformShirt('#7c8268', { mat: 'wool', torso: [86, 151, 1.2], arms: [89.5, 148.5, 1.0], neck: [148, 153, 0.9] }), GAR.belt('#3a2a1a')], hat: { type: 'hardhat', color: '#6a7058' }, gloves: { mat: 'leather', color: '#4a3a2a' }, shoes: { type: 'boots', color: '#3a2a1c' }, face: { glow: '#e0ffff' }, extras: [X.item('rifle', -1, { stock: '#5a3a20' }), X.buckle('#b8b090'), X.buttons([140, 130, 120], '#c8c8b0', 0)] })(sc); ghost('#7ad8ff', 0.78, 0.2)(sc); }, AUTO(0.88), 1);
-  add('katherine_weiss_v1', 'Кэтрин Вайс (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.pale, build: { h: 0.96, w: 0.9 }, hair: { style: 'long', color: HAIR.brown, len: 134 }, outfit: [GAR.turtleneck('#2a1e30'), GAR.skirt('#1c1822', { z0: 66, flare: 0.5 }), Object.assign(GAR.scarf('#6a2a4a'), { mat: 'satin' })], shoes: { type: 'boots', color: '#15121a' }, face: { glow: '#2fa860' } }), undefined, 1, 'Бруха · седьмое поколение');
-  add('theo_bell_v1', 'Тео Белл (версия 1)', 'nbn', H({ skin: SKIN.dark, build: { muscle: 1.1, w: 1.06, arm: 1.1 }, hair: { style: 'buzz', color: HAIR.black }, beard: { type: 'stache', color: '#141110' }, outfit: [GAR.tshirt('#1c1c20'), GAR.cargo('#3a3a30'), GAR.tactical('#2a2e2a')], hat: { type: 'cap', color: '#12224a' }, shoes: { type: 'combat', color: '#0e0e0e' }, extras: [X.sunglasses('#8a9aa8'), X.item('shotgun', -1)] }), undefined, 1, 'Бруха · архонт');
-  add('elizabeth_horsmanden_v1', 'Элизабет Хорсманден («Марлена») (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.light, build: { muscle: 0.6, w: 0.94, arm: 1.05 }, hair: { style: 'short', color: HAIR.black }, outfit: [GAR.tshirt('#1a1a1c'), GAR.jeans('#22262e'), GAR.leather('#1a1412', { open: 4 })], shoes: { type: 'combat', color: '#0e0e0e' }, extras: [eyePatchV1(1, '#060606'), X.item('knife', -1)] }), undefined, 1, 'Бруха');
-  add('tayshawn_kearns_v1', 'Тэйшон Кёрнс (версия 1)', 'nbn', H({ skin: SKIN.dark, build: { h: 1.06, w: 0.88, arm: 0.92 }, hair: { style: 'buzz', color: HAIR.black }, outfit: [GAR.tank('#c8a020'), GAR.shorts('#2a2a3a', { legs: [48, 96, 0.9] })], shoes: { type: 'sneakers', color: '#f0f0f0' }, extras: [X.chain('#d4af37')] }), undefined, 1, 'Бруха');
-  add('valentin_v1', 'Валентин (версия 1)', 'nbn', H({ skin: SKIN.pale, build: { h: 0.98, w: 0.88, arm: 0.9 }, hair: { style: 'slick', color: '#b0793a' }, outfit: [GAR.shirt('#ead8b8', { mat: 'satin' }), GAR.pants('#34243a'), GAR.suitJacket('#4a1f4a', { tie: '#d0b050' })], shoes: { type: 'dress', color: '#120c10' }, extras: [X.item('cane', -1, { color: '#1a1014' })] }), undefined, 1, 'Вентру');
-  add('diana_vick_v1', 'Диана Вик («Никки-Кусок») (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.fair, build: { w: 1.05, belly: 2 }, hair: { style: 'bun', color: '#6a5a48' }, outfit: [GAR.shirt('#6a7a8a'), GAR.pants('#3a3428'), GAR.apron('#4a4640')], shoes: { type: 'dress', color: '#1c1a18' }, extras: [X.item('cigarette', -1), X.item('bottle', 1)] }), undefined, 1, 'Вентру-антитрибу · Камарилья');
-  add('jezebel_v1', 'Джезебель (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.tan, build: { h: 1.08, w: 0.95, hunch: 0.3 }, hair: { style: 'messy', color: '#4a3020' }, claws: '#2a2018', outfit: [GAR.tshirt('#4a4a40'), GAR.jeans('#3a3a32'), GAR.leather('#3a2a1c', { open: 3 })], shoes: { type: 'boots', color: '#2a1a10' }, face: { glow: '#d02020' } }), undefined, 1, 'Гангрел');
-  add('david_morgan_v1', 'Дэвид Морган (версия 1)', 'nbn', H({ skin: SKIN.fair, build: { h: 0.97, w: 1.05, muscle: 0.5 }, hair: { style: 'messy', color: HAIR.brown }, outfit: [GAR.tshirt('#262626'), GAR.cargo('#2a2a2e')], shoes: { type: 'sneakers', color: '#3a3a3c' }, extras: [X.item('bat', -1)] }), undefined, 1, 'Малкавианин');
-  add('carter_vandervelden_v1', 'Картер Вандервейден (версия 1)', 'nbn', H({ skin: SKIN.fair, hair: { style: 'curly', color: '#c8aa70' }, outfit: [GAR.shirt('#f0f0f4'), GAR.pants('#1c2230'), GAR.suitJacket('#1c2230', { tie: '#6a1a2a' })], shoes: { type: 'dress', color: '#120c0a' }, extras: [X.item('briefcase', -1)] }), undefined, 1, 'Малкавианин · Князь города');
-  add('adelaide_davis_v1', 'Аделаида Дэвис (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.pale, build: { h: 0.98, w: 0.86, hunch: 0.2 }, hair: { style: 'long', color: '#3a2a22', len: 130 }, outfit: [GAR.gown('#5a3a4a')], shoes: { type: 'boots', color: '#1a1214' }, face: { glow: '#a040ff' }, extras: [X.item('cane', -1, { color: '#7a2a4a' })] }), undefined, 1, 'Малкавианка');
-  add('calebros_v1', 'Калеброс (версия 1)', 'nbn', H({ skin: SKIN.nosf, headType: 'nosferatu', build: { h: 0.92, w: 0.95, hunch: 0.9 }, claws: '#3a3020', handColor: '#a8a292', outfit: [GAR.sweater('#403c36'), GAR.pants('#2a2a2a')], shoes: { type: 'dress', color: '#14100c' }, extras: [X.item('book', -1)] }), undefined, 1, 'Носферату · бывший Князь');
-  add('gerard_raffin_v1', 'Жерар Рафен («Вонючий Дядюшка») (версия 1)', 'nbn', H({ skin: SKIN.nosf, headType: 'nosferatu', build: { h: 0.94, hunch: 0.5 }, claws: '#3a3020', handColor: '#a8a292', outfit: [GAR.shirt('#6a6658'), GAR.pants('#3a3628'), GAR.trench('#4a4030')], hat: { type: 'fedora', color: '#3a3228', band: '#1a1610', brim: 10 }, shoes: { type: 'dress', color: '#1c1610' } }), undefined, 1, 'Носферату');
   add('twinsie_v1', 'Близняшка (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.nosf, headType: 'nosferatu', build: { hunch: 0.3 }, claws: '#3a3020', handColor: '#a8a292', hair: { style: 'messy', color: '#5a5448' }, outfit: [GAR.tshirt('#8a8a40'), GAR.trackpants('#2a4a6a'), GAR.sweater('#7a4a5a')], shoes: { type: 'sneakers', color: '#6a5a4a' }, extras: [faceSplitV1('#2a0c0c')] }), undefined, 1, 'Носферату-антитрибу · Камарилья');
-  add('creed_v1', 'Крид (версия 1)', 'nbn', H({ skin: '#bfb7a6', build: { hunch: 0.45 }, hair: { style: 'messy', color: '#2a2018' }, claws: '#3a3020', outfit: [GAR.tshirt('#d8d8d0'), GAR.jeans('#2e3440')], shoes: { type: 'sneakers', color: '#e8e8e8' } }), undefined, 1, 'Носферату');
-  add('qadir_al_asmei_v1', 'Кадир Аль-Асмей (версия 1)', 'nbn', H({ skin: SKIN.olive, hair: { style: 'long', color: HAIR.black, len: 134 }, beard: { type: 'goatee', color: '#141110' }, outfit: [GAR.shirt('#e8e4dc'), GAR.pants('#141418'), GAR.suitJacket('#16161c', { tie: '#7a6a2a' })], shoes: { type: 'dress', color: '#0a0a0a' }, extras: [X.badge('#c9a43a')] }), undefined, 1, 'Тореадор · шериф');
-  add('yvette_the_sad_v1', 'Иветта Печальная (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.brown, build: { h: 0.97, w: 0.9 }, hair: { style: 'curly', color: '#2a1a10' }, outfit: [GAR.tshirt('#d8d0c0'), GAR.pants('#4a4a52'), GAR.sweater('#8a7a6a')], shoes: { type: 'dress', color: '#1c1410' } }), undefined, 1, 'Тореадор');
-  add('aisling_starbridge_v1', 'Эйслинг Старбридж (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.fair, hair: { style: 'slick', color: '#5a4428' }, outfit: [GAR.shirt('#f0eee8'), GAR.pants('#1c1c22'), GAR.blazer('#1c1c22')], gloves: { mat: 'leather', color: '#0a0a0a' }, shoes: { type: 'dress', color: '#0c0a0a' }, extras: [X.glasses('#3a3a40'), X.item('book', -1)], face: { glow: '#d81020' } }), undefined, 1, 'Тремер · верховный регент');
-  add('eugenio_estevez_v1', 'Эугенио Эстевес («Джинн») (версия 1)', 'nbn', H({ skin: SKIN.tan, build: { h: 1.05, w: 1.1, muscle: 1 }, hair: { style: 'short', color: HAIR.black }, beard: { type: 'stache', color: '#141110' }, outfit: [GAR.sweater('#5a4a3a'), GAR.jeans('#2e3a4a')], shoes: { type: 'boots', color: '#2a1a10' }, face: { glow: '#d81020' } }), undefined, 1, 'Тремер');
-  add('ephraim_wainwright_v1', 'Лорд Эфраим Уэйнрайт («Бес») (версия 1)', 'nbn', H({ skin: SKIN.fair, build: { h: 0.6, w: 0.9 }, hair: { style: 'slick', color: HAIR.black }, outfit: [GAR.shirt('#ece8df'), GAR.pants('#0c0c10'), GAR.suitJacket('#0c0c10', { tie: '#4a0c14' })], hat: { type: 'tophat', color: '#0c0c10', band: '#2a2a30', brim: 8.6, crown: 6.0, back: 5.5 }, shoes: { type: 'dress', color: '#0a0a0a' }, extras: [X.glasses('#c9a43a'), X.item('cane', -1, { color: '#151010' })], face: { glow: '#d81020' } }), AUTO(0.86), 0.7, 'Тремер · карлик');
-  add('masika_saint_john_v1', 'Масика Сейнт-Джон (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.brown, build: { h: 0.92, w: 0.95 }, hair: { style: 'bun', color: HAIR.black }, outfit: [GAR.shirt('#e8e8ec'), GAR.pants('#1a1a1e'), GAR.blazer('#1a1a1e')], shoes: { type: 'dress', color: '#0a0a0a' }, extras: [X.item('phone', -1)], face: { glow: '#d81020' } }), undefined, 1, 'Тремер');
-  add('verbruch_v1', 'Фербрух (версия 1)', 'nbn', H({ skin: '#7a786e', skinMat: 'stone', headType: 'gargoyle', build: { muscle: 1, w: 1.1, hunch: 0.5 }, claws: '#3a3830', outfit: [], shoes: { type: 'bare', color: '#7a786e' }, handColor: '#7a786e', extras: [X.horns({ color: '#5a584e', size: 1.6 })] }), AUTO(0.92), 1.5, 'Горгулья');
-  add('mazz_v1', 'Мазз (версия 1)', 'nbn', H({ skin: SKIN.pale, hair: { style: 'messy', color: HAIR.brown }, outfit: [GAR.shirt('#d8d0c0'), GAR.pants('#3a3028'), GAR.vest3('#3a2a1a'), GAR.suitJacket('#4a3a2a')], shoes: { type: 'boots', color: '#2a1a10' }, extras: [X.item('pistol', -1)] }), undefined, 1, 'Бруха-анарх');
-  add('thomas_arturo_v1', 'Томас Артуро (версия 1)', 'nbn', H({ skin: SKIN.fair, hair: { style: 'short', color: '#c8aa70' }, outfit: [GAR.shirt('#cfd8e6'), GAR.pants('#2a2e3a'), GAR.suitJacket('#2a3040', { tie: '#8aa0c0' })], shoes: { type: 'dress', color: '#14100c' }, extras: [X.glasses('#3a3a40'), X.item('briefcase', -1)] }), undefined, 1, 'Тореадор');
-  add('helena_penhard_v1', 'Хелена Пенхард (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.fair, build: { w: 1.2, belly: 4 }, hair: { style: 'bun', color: '#5a4a3a' }, outfit: [GAR.dress('#4a1a3a', { z0: 70, flare: 0.9 })], shoes: { type: 'heels', color: '#1a0c14' }, extras: [X.chain('#e8e4d8')] }), undefined, 1, 'Вентру · гарпия');
-  add('nicholas_chang_v1', 'Николас Чанг (версия 1)', 'nbn', H({ skin: SKIN.asian, hair: { style: 'messy', color: HAIR.black }, outfit: [GAR.shirt('#2a3a5a'), GAR.pants('#1a1a22'), GAR.blazer('#2a2a30')], shoes: { type: 'sneakers', color: '#e8e8e8' } }), undefined, 1, 'Тореадор-антитрибу · Полуночник');
-  add('dino_cerutti_v1', 'Дино Черутти (версия 1)', 'nbn', H({ skin: SKIN.olive, build: { h: 1.04, w: 0.9, arm: 1.2 }, hair: { style: 'short', color: HAIR.black }, outfit: [GAR.tank('#d8d4c8'), GAR.pants('#2a2a2e')], shoes: { type: 'boots', color: '#2a1a10' }, extras: [X.item('crowbar', -1)] }), undefined, 1, 'Ласомбра');
-  add('vince_cerutti_v1', 'Винс Черутти (версия 1)', 'nbn', H({ skin: SKIN.olive, build: { muscle: 1, w: 1.1, arm: 1.1 }, hair: { style: 'buzz', color: HAIR.black }, outfit: [GAR.tshirt('#1a3a6a'), GAR.cargo('#8a7a54')], shoes: { type: 'sneakers', color: '#f0f0f0' }, extras: [X.item('bat', -1)] }), undefined, 1, 'Ласомбра');
-  add('boss_callahan_v1', 'Босс Каллихан (версия 1)', 'nbn', H({ skin: '#e0b8a0', build: { belly: 5, w: 1.15 }, hair: { style: 'short', color: '#9a8a7a' }, beard: { type: 'full', color: '#9a5a30' }, outfit: [GAR.shirt('#e8e4dc'), GAR.pants('#2a2420'), GAR.vest3('#3a2a1a'), GAR.suitJacket('#2a2420')], hat: { type: 'tophat', color: '#14100c', band: '#3a2a1a', brim: 8.6, crown: 6.0, back: 5.5 }, shoes: { type: 'dress', color: '#14100c' }, extras: [X.item('cane', -1, { color: '#2a1a10' })] }), undefined, 1, 'Вентру-антитрибу');
-  add('francisco_de_polonia_v1', 'Франсиско Доминго де Полонья (версия 1)', 'nbn', H({ skin: '#d89a80', build: { h: 1.1, muscle: 0.9 }, hair: { style: 'short', color: HAIR.black }, beard: { type: 'full', color: '#141110' }, outfit: [GAR.shirt('#ececec'), GAR.pants('#7e7e84')], shoes: { type: 'dress', color: '#14100c' }, extras: [X.cross('#cfcfd4'), X.item('sword', -1)] }), undefined, 1, 'Ласомбра · епископ');
-  add('esther_reed_v1', 'Эстер Рид (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.fair, hair: { style: 'ponytail', color: '#d8b868' }, outfit: [GAR.tube('#101010'), Object.assign(GAR.leggings('#141414'), { mat: 'leather' }), GAR.leather('#101010', { open: 3 })], shoes: { type: 'combat', color: '#0e0e0e' }, extras: [X.chain('#a8a8b0')] }), undefined, 1, 'Ласомбра');
-  add('ruryk_rakoczy_v1', 'Рюрик Ракоши (версия 1)', 'nbn', H({ skin: '#cfc6c0', build: { h: 1.14, w: 0.78, arm: 0.85 }, hair: { style: 'bald' }, claws: '#2a2420', outfit: [GAR.tank('#1a1816'), GAR.pants('#1a1a1a'), GAR.leather('#161412', { open: 6 })], shoes: { type: 'combat', color: '#0e0e0e' }, extras: [X.bloodMouth(0.5)] }), undefined, 1, 'Цимисх');
-  add('rashid_stockton_v1', 'Рашид Стоктон (версия 1)', 'nbn', H({ skin: SKIN.dark, build: { h: 0.9, w: 1.15, muscle: 0.9 }, hair: { style: 'buzz', color: HAIR.black }, claws: '#2a2018', outfit: [GAR.hoodie('#4a4034'), GAR.jeans('#2a2a2e')], shoes: { type: 'sneakers', color: '#3a3a3c' }, extras: [X.bloodMouth(0.7)] }), undefined, 1, 'Гангрел-антитрибу');
-  add('candy_kane_v1', 'Кэнди Кейн (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.pale, hair: { style: 'long', color: '#1a1214', len: 132 }, outfit: [GAR.dress('#1a1a22', { z0: 76, flare: 0.5, mat: 'satin' })], shoes: { type: 'heels', color: '#0a0a0a' }, extras: [X.chain('#c0c0c8')] }), undefined, 1, 'Ласомбра · Сердцеед');
-  add('jonathan_garsel_v1', 'Джонатан Гарсел (версия 1)', 'nbn', H({ skin: SKIN.olive, hair: { style: 'bald' }, beard: { type: 'goatee', color: '#141110' }, outfit: [GAR.shirt('#6a1a3a', { mat: 'satin' }), GAR.pants('#141418')], shoes: { type: 'boots', color: '#0e0e0e' }, extras: [X.sunglasses('#0a0a0a'), X.chain('#c0c0c8')] }), undefined, 1, 'Тореадор-антитрибу · Сердцеед');
-  add('stephen_clark_v1', 'Стивен Кларк (версия 1)', 'nbn', H({ skin: SKIN.brown, build: { w: 0.8, arm: 0.8, hunch: 0.35 }, hair: { style: 'messy', color: '#1a1410' }, outfit: [GAR.tshirt('#6a6658'), GAR.pants('#3a3630')], shoes: { type: 'bare' } }), undefined, 1, 'Последователь Сета');
-  add('sun_yang_v1', 'Сун Ян («Мудрая Лягушка») (версия 1)', 'nbn', H({ skin: '#c89a72', hair: { style: 'short', color: HAIR.grey }, outfit: [GAR.shirt('#2a4a3a'), GAR.pants('#1a1a1e'), GAR.vest('#1a2a1e')], shoes: { type: 'dress', color: '#14100c' }, extras: [X.item('cigarette', -1)] }), undefined, 1, 'Ассамит');
-  add('donatello_giovanni_v1', 'Донателло Джованни (версия 1)', 'nbn', H({ skin: '#e0b090', build: { belly: 6, w: 1.25, h: 1.02 }, hair: { style: 'messy', color: '#5a3a22' }, beard: { type: 'full', color: '#5a3a22' }, outfit: [GAR.shirt('#e8e0d0'), GAR.pants('#2a2a30'), GAR.suitJacket('#1a1a20')], shoes: { type: 'dress', color: '#0c0a0a' }, extras: [X.chain('#d4af37'), X.item('bottle', -1)] }), undefined, 1, 'Джованни');
-  add('bez_dansirn_v1', 'Без Дансирн (версия 1)', 'nbn', H({ skin: '#cfc0a8', build: { hunch: 0.5, w: 0.95 }, hair: { style: 'buzz', color: HAIR.black }, outfit: [GAR.tshirt('#6a6a5a'), GAR.pants('#3a3a46')], shoes: { type: 'sneakers', color: '#4a4a4a' }, extras: [rearScarV1('#b87a78')] }), undefined, 1, 'Джованни');
-  add('michael_nevelson_v1', 'Майкл Невельсон (версия 1)', 'nbn', H({ skin: SKIN.fair, build: { h: 0.93, w: 0.88, arm: 0.9 }, hair: { style: 'messy', color: HAIR.brown }, outfit: [GAR.hoodie('#3a4a5a'), GAR.jeans('#2e3a4a')], shoes: { type: 'sneakers', color: '#e8e8e8' }, extras: [X.item('flashlight', -1)] }), undefined, 1, 'Охотник · смертный');
-  add('jeanne_nevelskaya_v1', 'Жанна Невельская (версия 1)', 'nbn', H({ sex: 'f', skin: SKIN.fair, hair: { style: 'long', color: HAIR.black, len: 134 }, outfit: [GAR.dress('#5a3a4a', { z0: 62, flare: 0.4 }), Object.assign(GAR.scarf('#7a5a6a'), { mat: 'knit' })], shoes: { type: 'dress', color: '#1a1214' }, extras: [wheelchair('#5a3a4a')] }), undefined, 1, 'Охотница · смертная, в инвалидном кресле');
-  add('bobby_pride_v1', 'Бобби Прайд (версия 1)', 'nbn', H({ skin: '#e8b8a0', build: { belly: 4, muscle: 0.7, w: 1.15 }, hair: { style: 'messy', color: '#5a4a3a' }, beard: { type: 'full', color: '#5a4a3a' }, outfit: [GAR.uniformShirt('#6a7050'), GAR.cargo('#5a6040')], shoes: { type: 'boots', color: '#2a1a10' }, extras: [X.item('flashlight', -1)] }), undefined, 1, 'Охотник · смертный');
   add('szlachta_v1', 'Шляхта (шипастая) (версия 1)', 'flesh', H({ skin: '#a87e74', skinMat: 'flesh', headType: 'zulo', headColor: '#8a6a64', build: { muscle: 1.2, w: 1.15, hunch: 0.7, arm: 1.2 }, claws: '#d8ccb4', outfit: [GAR.rags('#2a1e18', { add: 0.6 })], shoes: { type: 'bare', color: '#a87e74' }, handColor: '#a87e74', pose: { R: 'claw', L: 'claw' }, extras: [X.spikes({ color: '#e0d4bc', size: 1.1 })] }), AUTO(0.9), 1);
   add('szlachta_blades_v1', 'Шляхта (клинки) (версия 1)', 'flesh', H({ skin: '#9a7068', skinMat: 'flesh', headType: 'zulo', headColor: '#7a5a54', build: { muscle: 1, w: 1.1, hunch: 0.5 }, outfit: [Object.assign(GAR.tactical('#c8bca4'), { mat: 'bone' })], shoes: { type: 'bare', color: '#9a7068' }, handColor: '#9a7068', pose: { R: 'claw', L: 'claw' }, extras: [(sc, a) => { for (const h of [a.handR, a.handL]) { if (!h) continue; sc.tube({ a: [h.x, h.y, h.z], b: [h.x + h.side * 6 + h.dir[0] * 30, h.y + h.dir[1] * 30 + 8, h.z - 8], r0: 2.4, r1: 0.2, mat: 'bone', color: '#e4d8c0', kb: 4, flat: true }); } }, X.spikes({ color: '#e0d4bc', size: 0.7, spots: [[-15, -3, 145, -0.5, -0.2, 1], [15, -3, 145, 0.5, -0.2, 1], [0, -11, 136, 0, -1, 1]] })] }), AUTO(0.9), 1);
   add('tzimisce_hound_v1', 'Адская гончая Цимисхов (версия 1)', 'flesh', (sc) => Cr.quadruped(sc, { color: '#8a6a62', mat: 'flesh', L: 100, W: 21, Hb: 78, rz: 17, legR: 4.4, edge: 0, ridge: { n: 9, h: 9, color: '#dccfb6' }, claws: '#2a2018', tail: true, tailMat: 'flesh', tailR: 3, head: { r: 9, snout: 13, snoutW: 0.8, maw: 7, ears: false, eye: '#ff3a10', snoutMat: 'flesh' } }), AUTO(0.9, { t: 0.1 }), 1);
@@ -2702,9 +2923,23 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
   add('flesh_chair_v1', 'Кресло из плоти (версия 1)', 'flesh', (sc) => Cr.fleshChair(sc), AUTO(0.8), 1);
   add('vozhd_v1', 'Вождь (боевой гуль) (версия 1)', 'flesh', (sc) => vozhdV1(sc), AUTO(0.95, { t: 0.1 }), 3, 'Огромный — ставьте размер 3×3');
   add('sewer_alligator_v1', 'Аллигатор из канализации (версия 1)', 'beast', (sc) => Cr.crocodileV1(sc, { color: '#3a4630' }), AUTO(0.95, { t: 0.1 }), 2, 'Длинный — 2×2 или 3×3');
-  const V1 = new Set(['alan_person', 'henry_chapman', 'desmond_mckay', 'john_grammer', 'mike_ross', 'anselmo_giovanni', 'jason_crowley', 'matteo_ghost', 'katherine_weiss', 'theo_bell', 'elizabeth_horsmanden', 'tayshawn_kearns', 'valentin', 'diana_vick', 'jezebel', 'david_morgan', 'carter_vandervelden', 'adelaide_davis', 'calebros', 'gerard_raffin', 'twinsie', 'creed', 'qadir_al_asmei', 'yvette_the_sad', 'aisling_starbridge', 'eugenio_estevez', 'ephraim_wainwright', 'masika_saint_john', 'verbruch', 'mazz', 'thomas_arturo', 'helena_penhard', 'nicholas_chang', 'dino_cerutti', 'vince_cerutti', 'boss_callahan', 'francisco_de_polonia', 'esther_reed', 'ruryk_rakoczy', 'rashid_stockton', 'candy_kane', 'jonathan_garsel', 'stephen_clark', 'sun_yang', 'donatello_giovanni', 'bez_dansirn', 'michael_nevelson', 'jeanne_nevelskaya', 'bobby_pride', 'szlachta', 'szlachta_blades', 'tzimisce_hound', 'ghoul_spider', 'zulo', 'flesh_chair', 'vozhd', 'sewer_alligator']);
+  const V1 = new Set(["flesh_chair", "ghoul_spider", "jason_crowley", "matteo_ghost", "sewer_alligator", "szlachta", "szlachta_blades", "twinsie", "tzimisce_hound", "vozhd", "zulo"]);
   for (const d of list.slice()) if (V1.has(d.id)) d.name += ' (версия 2)';
   for (const d of list.filter(x => x.id.endsWith('_v1'))) { list.splice(list.indexOf(d), 1); const at = list.findIndex(x => x.id === d.id.slice(0, -3)); list.splice(at + 1, 0, d); }
+  // ---- версии без оружия / без предметов
+  const NOI = {"desmond_mckay": ["all", "R"], "theo_bell": ["weapons", "R"], "valentin": ["all", "R"], "david_morgan": ["weapons", "R"], "carter_vandervelden": ["all", "R"], "adelaide_davis": ["all", "R"], "calebros": ["all", "R"], "aisling_starbridge": ["all", "R"], "ephraim_wainwright": ["all", "R"], "masika_saint_john": ["all", "R"], "thomas_arturo": ["all", "R"], "dino_cerutti": ["weapons", "R"], "vince_cerutti": ["weapons", "R"], "boss_callahan": ["all", "R"], "francisco_de_polonia": ["weapons", "R"], "sun_yang": ["all", "R"], "michael_nevelson": ["all", "R"], "bobby_pride": ["all", "R"], "passer_woman_coat": ["all", "L"], "office_clerk": ["all", "L"], "businesswoman": ["all", "R"], "homeless": ["all", "L"], "cop_aiming": ["weapons", "R"], "detective": ["all", "L"], "priest": ["all", "R"], "old_woman": ["all", "L"], "security_guard": ["all", "R"], "thug_hoodie": ["weapons", "R"], "junkie": ["all", "R"], "dealer": ["all", "R"], "mafia_don": ["all", "L"], "russian_mob": ["weapons", "L"], "triad": ["weapons", "R"], "hitman": ["weapons", "R"], "streetwalker": ["all", "L"], "gang_biker": ["all", "R"], "robber_mask": ["weapons", "R"], "club_girl_leather": ["all", "L"], "bartender": ["all", "L"], "ventrue": ["all", "R"], "brujah_girl": ["weapons", "L"], "tremere": ["all", "R"], "tremere_regent": ["all", "R"], "malkavian_girl": ["all", "L"], "nosferatu_informer": ["all", "R"], "giovanni_necro": ["all", "R"], "assamite": ["weapons", "R"], "sabbat_punk": ["weapons", "R"], "black_hand": ["weapons", "R"], "sabbat_bishop": ["all", "R"], "sabbat_templar": ["weapons", "L"], "cacophony": ["all", "L"], "salubri": ["all", "R"], "bratovich": ["weapons", "R"], "grimaldi": ["all", "R"], "zantosa": ["all", "L"], "obertus": ["all", "L"], "wraith_man": ["all", "R"], "ratkin": ["weapons", "L"], "leopold_inquisitor": ["weapons", "R"], "leopold_soldier": ["weapons", "R"], "hunter_stake": ["weapons", "R"], "fbi_agent": ["weapons", "R"], "swat": ["weapons", "R"], "hermetic_mage": ["all", "R"], "imbued": ["weapons", "R"], "faith_priest": ["all", "R"]};
+  for (const [id, [mode, sides]] of Object.entries(NOI)) {
+    const base = list.find(d => d.id === id); if (!base) continue; const bb = base.build;
+    const f = (sc) => { const F = Hm.FLAGS; const prev = [F.mode, F.fix]; F.mode = mode; F.fix = sides; try { return bb(sc); } finally { F.mode = prev[0]; F.fix = prev[1]; } };
+    if (bb.cfg) {
+      const kill = (k) => mode === 'all' || Hm.WEAPONS.has(k); const pose = Object.assign({}, bb.cfg.pose || {});
+      for (const x of bb.cfg.extras || []) { const t = x && x._x; if (t && t.name === 'item' && kill(t.args[0])) { const k = t.args[1] < 0 ? 'R' : 'L'; if (['aim2', 'aim', 'forward', 'chest', 'cig', 'mic', 'raised'].includes(pose[k])) pose[k] = 'down'; for (const q of ['R', 'L']) if (pose[q] === 'aim2') pose[q] = 'down'; } }
+      f.cfg = Object.assign({}, bb.cfg, { pose, extras: (bb.cfg.extras || []).filter(x => !(x && x._x && x._x.name === 'item' && kill(x._x.args[0]))) }); f.after = bb.after;
+    }
+    const v = { id: id + (mode === 'weapons' ? '_noweapon' : '_noitems'), name: base.name.replace(/ \(версия 2\)$/, '') + (mode === 'weapons' ? ' (без оружия)' : ' (без предметов)'), cat: base.cat, build: f, scene: base.scene, size: base.size, note: base.note };
+    let at = list.indexOf(base) + 1; while (list[at] && list[at].id.startsWith(id + '_v1')) at++;
+    list.splice(at, 0, v);
+  }
   return list;
 }));
 
@@ -2717,7 +2952,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
   const DEFS = window.VTMDefs(E, Hm, Cr);
 
   const CATS = [
-    { id: 'main', name: 'Заказанные', ring: '#c09a52', desc: 'Ваши персонажи: Алан Персон, Генри Чапман, Дезмонд Лерой Маккей, Джон Граммэр, Майк Росс, Ансельмо Джованни, Джейсон Кроули и призрак Маттео.' },
+    { id: 'main', name: 'Заказанные', ring: '#c09a52', desc: 'Ваши персонажи: Алан Персон, Генри Чапман, Дезмонд Лерой Маккей, Джон Граммэр, Майк Росс, Ансельмо Джованни, Джейсон Кроули, призрак Маттео, Вкид и Вась.' },
     { id: 'mine', name: 'Мои токены', ring: '#d0b070', desc: 'Персонажи, которых вы собрали в конструкторе и добавили в список.' },
     { id: 'nbn', name: 'Нью-Йорк в ночи: персонажи', ring: '#b0485a', desc: 'Все именные персонажи главы «Все прекрасные чудовища» (стр. 90–174): Камарилья, анархи, Шабаш, Сетиты, Ассамиты, Джованни и охотники — с именами и внешностью как в книге.' },
     { id: 'kine', name: 'Горожане', ring: '#6e7d8c', desc: 'Смертные Нью-Йорка 2000 года: улица, офисы, больницы, полиция NYPD, стройки.' },
@@ -2988,7 +3223,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
     const ITEML = { none: '— пусто —', pistol: 'пистолет', smg: 'пистолет-пулемёт', shotgun: 'дробовик', rifle: 'винтовка', crossbow: 'арбалет', knife: 'нож', machete: 'мачете', sword: 'меч', stake: 'кол', bat: 'бита', pipe: 'труба', crowbar: 'лом', cleaver: 'тесак', sickle: 'серп', scythe: 'коса', staff: 'посох', orbstaff: 'посох с шаром', cane: 'трость', briefcase: 'чемодан-кейс', bag: 'сумка', book: 'книга', candle: 'свеча', torch: 'факел', flashlight: 'фонарь', syringe: 'шприц', bottle: 'бутылка', chain: 'цепь', phone: 'телефон', cigarette: 'сигарета', cross: 'крест', mic: 'микрофон', doll: 'кукла', censer: 'кадило', head: 'голова', leash: 'поводок', rosary: 'чётки', tray: 'поднос' };
     const POSEL = { auto: 'авто (по предмету)', down: 'опущена', forward: 'вперёд', aim2: 'целится', chest: 'у груди', crossed: 'скрещена', hip: 'на поясе', raised: 'поднята', claw: 'когти', zombie: 'зомби', mic: 'у лица', out: 'в сторону', low: 'низко', cig: 'у рта', none: 'нет руки' };
     const AUTOPOSE = { pistol: 'aim2', smg: 'aim2', shotgun: 'aim2', rifle: 'aim2', crossbow: 'aim2', flashlight: 'forward', cross: 'raised', book: 'chest', mic: 'mic', cigarette: 'cig', phone: 'cig', torch: 'forward', candle: 'chest' };
-    const EXTRAS = { glasses: 'очки', sunglasses: 'тёмные очки', earpiece: 'гарнитура', chain: 'цепь на шее', cross: 'крестик', badge: 'значок', buckle: 'пряжка', bloodMouth: 'кровь на лице', holster: 'кобура', backpack: 'рюкзак', wings: 'крылья', tail: 'хвост', horns: 'рога', spikes: 'шипы' };
+    const EXTRAS = { glasses: 'очки', sunglasses: 'тёмные очки', earpiece: 'гарнитура', chain: 'цепь на шее', cross: 'крестик', badge: 'значок', buckle: 'пряжка', bloodMouth: 'кровь на лице', holster: 'кобура', backpack: 'рюкзак', tail: 'хвост', horns: 'рога', spikes: 'шипы' };
     const defaults = () => ({
       name: 'Мой персонаж', sex: 'm', skin: '#e9bfa3', head: 'human', plainEyes: true, eyeColor: '#ff3a2a',
       b: { h: 1, w: 1, sh: 1, ch: 1, wa: 1, hip: 1, arm: 1, leg: 1, belly: 0, hunch: 0, head: 1, neck: 1, muscle: 0, hand: 1 },
@@ -2999,7 +3234,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
       top: 'tshirt', topC: '#2a2a2a', bot: 'jeans', botC: '#2e3a4a', one: 'none', oneC: '#5a1a2a', out: 'none', outC: '#14100e', tie: false, tieC: '#6a1a2a', belt: false, scarf: false, scarfC: '#8a1a1a',
       gloves: 'none', glovesC: '#111111', shoes: 'boots', shoesC: '#1a1410',
       poseR: 'auto', poseL: 'auto', itemR: 'none', itemL: 'none', itemRC: '#3a2a1c', itemLC: '#3a2a1c', itemRauto: true, itemLauto: true,
-      extras: {}, exC: '#c9a43a', seed: 7, src: null, keepOn: true, touched: {}, sceneBase: null, size: 1, clawsColor: '#3a3020', customId: null, cat: 'mine',
+      extras: {}, exC: '#c9a43a', wings: 'none', wingSpread: 0.8, wingC: '#3a3036', seed: 7, src: null, keepOn: true, touched: {}, sceneBase: null, size: 1, clawsColor: '#3a3020', customId: null, cat: 'mine',
     });
     let S = defaults();
     const PRESETS = {
@@ -3080,6 +3315,8 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
         <fieldset><legend>Аксессуары</legend>
           <div class="ct-chks">${L(EXTRAS).map(([k, t]) => chk(t, 'x.' + k)).join('')}</div>
           <label class="cf"><span>Цвет аксессуаров</span><input type="color" data-k="exC"></label>
+          ${sel('Крылья', 'wings', { none: 'нет', bat: 'перепончатые (летучая мышь)', stone: 'каменные (горгулья)', angel: 'оперённые (ангельские)' }, 'wingC')}
+          ${rng('Размах крыльев', 'wingSpread', 0.1, 1.3, 0.01)}
         </fieldset>
       </div>`;
     const getv = (path) => path.split('.').reduce((o, k) => o[k], S);
@@ -3103,6 +3340,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
       const gl = cfg.gloves; P.gloves = gl ? (gl.mat === 'leather' ? 'leather' : 'cloth') : 'none'; P.glovesC = hex6(gl && gl.color) || D.glovesC;
       const sh = cfg.shoes || { type: 'dress' }; P.shoes = sh.type || 'dress'; P.shoesC = hex6(sh.color) || (P.shoes === 'sneakers' ? '#e9e9e6' : '#151515');
       const pose = cfg.pose || {}; P.poseR = pose.R || 'down'; P.poseL = pose.L || 'down';
+      if (cfg.headType === 'gargoyle' && cfg.wings !== false && !(cfg.extras || []).some(f => f && f._x && f._x.name === 'wings')) { P.wings = 'stone'; P.wingSpread = cfg.wingSpread !== undefined ? cfg.wingSpread : 0.6; P.wingC = '#' + E.mix(E.C(cfg.skin || '#7a786e'), [0, 0, 0], 0.12).map(v => (v | 0).toString(16).padStart(2, '0')).join(''); }
       for (const g of cfg.outfit || []) {
         const n = g && g.name; const c = hex6(g && g.color) || '#444444';
         if (n === 'belt' && !P.belt) { P.belt = true; I.gar.belt = g; continue; }
@@ -3164,14 +3402,17 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
       F('glasses', () => X.glasses('#2a2a30')); F('sunglasses', () => X.sunglasses()); F('earpiece', () => X.earpiece()); F('chain', () => X.chain(xc)); F('cross', () => X.cross && X.cross(xc));
       F('badge', () => X.badge(xc)); F('buckle', () => X.buckle(xc)); F('holster', () => X.holster(-1)); F('backpack', () => X.backpack());
       if (ex.bloodMouth) cfg.extras.push(X.bloodMouth(0.7));
-      if (ex.wings) cfg.extras.push(X.wings({ color: xc })); if (ex.tail) cfg.extras.push(X.tail({ color: s.skin })); if (ex.horns) cfg.extras.push(X.horns({ color: xc })); if (ex.spikes) cfg.extras.push(X.spikes({ color: xc }));
+      if (s.wings && s.wings !== 'none') { const wc = s.wingC || '#3a3036'; const dk = '#' + E.mix(wc, [0, 0, 0], 0.3).map(v => (v | 0).toString(16).padStart(2, '0')).join(''); cfg.extras.push(s.wings === 'angel' ? X.angelWings({ color: wc, spread: s.wingSpread }) : X.wings({ color: wc, membrane: dk, mat: s.wings === 'stone' ? 'stone' : 'skin', spread: s.wingSpread })); }
+      cfg.wings = false;
+      if (ex.tail) cfg.extras.push(X.tail({ color: s.skin })); if (ex.horns) cfg.extras.push(X.horns({ color: xc })); if (ex.spikes) cfg.extras.push(X.spikes({ color: xc }));
       if (I && s.keepOn) { cfg.outfit.push(...I.keepOutfit); cfg.extras.push(...I.keepExtras); }
       cfg.extras = cfg.extras.filter(Boolean);
       return cfg;
     }
     function sceneOpts(s) {
       const base = s.sceneBase || { fit: 'fixedx', k: 6.9 }; const o = Object.assign({}, base, { seed: s.seed || 7 });
-      if (o.fit === 'auto') o.fill = Math.min(0.98, (base.fill || 0.86) * s.scale); else o.k = (base.k || 6.9) * s.scale;
+      const wf = (s.wings && s.wings !== 'none' && !s.src) ? (s.wings === 'angel' ? 0.6 : 0.78) : 1;
+      if (o.fit === 'auto') o.fill = Math.min(0.98, (base.fill || 0.86) * s.scale); else o.k = (base.k || 6.9) * s.scale * wf;
       return o;
     }
     function buildInto(sc, s) {
@@ -3219,6 +3460,8 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
       root.addEventListener('input', (e) => {
         const el = e.target; if (!el.dataset || !el.dataset.k) return; const k = el.dataset.k;
         let v = el.type === 'checkbox' ? el.checked : (el.type === 'range' || k === 'size') ? +el.value : el.value; setv(k, v); if (!S.touched) S.touched = {}; S.touched[k] = 1;
+        if (k === 'wings') { S.wingC = { bat: '#3a3036', stone: '#6a685e', angel: '#e8e4dc' }[v] || S.wingC; syncUI(); }
+        if (k === 'head' && v === 'gargoyle' && S.wings === 'none') { S.wings = 'stone'; S.wingC = '#6a685e'; syncUI(); }
         const o = root.querySelector(`[data-o="${k}"]`); if (o) o.textContent = (+v).toFixed(2).replace(/\.?0+$/, '');
         if (k === 'itemR' || k === 'itemL') {} redraw();
       });
