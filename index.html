@@ -1001,7 +1001,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
 
   // ---------------------------------------------------------------- feet
   function buildFeet(sc, anat, shoes) {
-    const H = anat.H; const fs = anat.fem ? 0.86 : 1;
+    const H = anat.H; const fs = (anat.fem ? 0.86 : 1) * (shoes.scale || 1);
     if (shoes.type === 'none') return;
     const type = shoes.type || 'dress';
     const col = shoes.color || (type === 'sneakers' ? '#e9e9e6' : '#151515');
@@ -1080,7 +1080,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
       }
     }
     // ears
-    if (!hs.hideEars && !hat.hideEars) for (const side of [-1, 1]) {
+    if (!hs.hideEars && !hat.hideEars && !cfg.noEars) for (const side of [-1, 1]) {
       sc.ellipsoid({ x: side * (hd.rx * 0.97 + 0.5), y: hd.y - 0.7, z: zc - rz * 0.05, rx: 1.0, ry: 2.9 * (anat.fem ? 0.9 : 1), rz: 3.1, mat: 'skin', color: skin, kb: -0.05, dz: 0.5, extra: { opacity: cfg.headOpacity } });
       if (cfg.pointedEars) sc.tube({ a: [side * (hd.rx + 0.8), hd.y - 0.9, zc + 1], b: [side * (hd.rx + 3.5), hd.y - 2.6, zc + 4.5], r0: 1.1, r1: 0.2, mat: 'skin', color: skin, kb: 0.2 });
     }
@@ -1094,7 +1094,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
       const r = t < 0.25 ? lerp(1.7, 1.25, t / 0.25) : lerp(1.25, 0.9, (t - 0.25) / 0.75);
       nlist.push({ x: 0, y: frontAt(z) + prot - r * 0.9, z, rx: r * (t < 0.2 ? 1.25 : 1), ry: r, mat: 'skin', color: skin, opacity: cfg.headOpacity, kb: 0.0002 });
     }
-    emitStack(sc, nlist, 1);
+    if (!cfg.noNose) emitStack(sc, nlist, 1);
     // beard
     if (cfg.beard) {
       const bc = cfg.beard.color || hair.color;
@@ -2637,10 +2637,11 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
   koernAdd('koern_darrier_open', 'без оружия', null, [], 'Руки опущены');
   koernAdd('koern_darrier_knife', 'кровавый клинок', null, [X.item('knife', -1, { color: '#8a1018' })], 'Кровавый клинок');
   koernAdd('koern_darrier_pistol', 'пистолет', 'aim2', [X.item('pistol', -1, {})], 'Пистолет');
+  add('penislav', 'Пенислав Дристаярович', 'main', H({ skin: '#d8b8a8', build: { h: 1.04, w: 1.18, muscle: 1.0, belly: 0.5 }, hair: { style: 'messy', color: '#d4b868' }, beard: { type: 'full', color: '#3a2c20' }, outfit: [GAR.tshirt('#0c0c0e'), GAR.jeans('#14161c'), GAR.belt('#0a0a0a'), GAR.leather('#0a0a0c', { open: 9 })], shoes: { type: 'combat', color: '#0a0a0a' }, extras: [X.glasses('#b8bcc4')] }), undefined, 1, 'Блондин · очки · кожанка');
   add('slenderman', 'Слендермен', 'main', (sc) => {
     Cr.tentacles(sc, { n: 9, L: 96, w: 5.2, color: '#030304', glow: 'rgba(0,0,0,0.7)', rim: 'rgba(210,210,215,0.3)', seed: 33 });
-    const a = H({ plainEyes: true, skin: '#e9e7e2', skinMat: 'skin', build: { h: 1.3, w: 0.8, sh: 0.92, arm: 1.35, leg: 1.2, muscle: 0, hunch: 0.15, head: 0.96 }, hair: { style: 'bald' }, face: { none: true }, handColor: '#e2e0da', claws: '#d8d6d0',
-      outfit: [GAR.shirt('#d8d8d6'), GAR.pants('#050506'), GAR.suitJacket('#060607', { tie: '#050506' })], shoes: { type: 'dress', color: '#050506' }, pose: { R: 'low', L: 'low' } })(sc);
+    const a = H({ plainEyes: true, skin: '#e9e7e2', skinMat: 'skin', build: { h: 1.0, w: 0.7, sh: 1.05, ch: 0.8, wa: 0.8, hip: 0.4, arm: 0.85, leg: 0.3, muscle: 0, hunch: 0, head: 0.5, neck: 1.1, hand: 0.9 }, noNose: true, noEars: true, hair: { style: 'bald' }, face: { none: true }, handColor: '#e2e0da', claws: '#d8d6d0',
+      outfit: [GAR.shirt('#d8d8d6'), GAR.pants('#050506'), GAR.suitJacket('#060607', { tie: '#050506' })], shoes: { type: 'dress', color: '#050506', scale: 0.62 }, pose: { R: 'down', L: 'down' } })(sc);
     // длинные чёрные щупальца из спины, поднятые над плечами
     const tb = a.torsoAt(130), Hh = a.H;
     [[-1, 0.0, 26], [1, 0.0, 26], [-1, 1, 40], [1, 1, 40], [-1, 2, 14], [1, 2, 14]].forEach(([sd, k, w], n) => {
@@ -2649,9 +2650,61 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
     });
     return a;
   }, AUTO(0.95), 1.5, 'Жуткая безликая фигура в чёрном костюме');
-  add('slenderman_plain', 'Слендермен (без щупалец)', 'main', H({ plainEyes: true, skin: '#e9e7e2', skinMat: 'skin', build: { h: 1.3, w: 0.8, sh: 0.92, arm: 1.35, leg: 1.2, muscle: 0, hunch: 0.15, head: 0.96 }, hair: { style: 'bald' }, face: { none: true }, handColor: '#e2e0da', claws: '#d8d6d0',
-    outfit: [GAR.shirt('#d8d8d6'), GAR.pants('#050506'), GAR.suitJacket('#060607', { tie: '#050506' })], shoes: { type: 'dress', color: '#050506' }, pose: { R: 'low', L: 'low' } }), AUTO(0.95), 1.5, 'Безликая фигура в чёрном костюме');
+  add('slenderman_plain', 'Слендермен (без щупалец)', 'main', H({ plainEyes: true, skin: '#e9e7e2', skinMat: 'skin', build: { h: 1.0, w: 0.7, sh: 1.05, ch: 0.8, wa: 0.8, hip: 0.4, arm: 0.85, leg: 0.3, muscle: 0, hunch: 0, head: 0.5, neck: 1.1, hand: 0.9 }, noNose: true, noEars: true, hair: { style: 'bald' }, face: { none: true }, handColor: '#e2e0da', claws: '#d8d6d0',
+    outfit: [GAR.shirt('#d8d8d6'), GAR.pants('#050506'), GAR.suitJacket('#060607', { tie: '#050506' })], shoes: { type: 'dress', color: '#050506', scale: 0.62 }, pose: { R: 'down', L: 'down' } }), AUTO(0.95), 1.5, 'Безликая фигура в чёрном костюме');
+  // ---- Итан: рыжеватый парень в белой футболке с чёрными нарукавниками, красными шортами и ботинками
+  add('ethan', 'Итан', 'main', H({ plainEyes: true, skin: '#e8c09c', build: { h: 0.98, w: 0.86, sh: 0.95, muscle: 0.2, arm: 0.88, leg: 0.9, hunch: 0.15 }, hair: { style: 'bob', color: '#b8782e' },
+    outfit: [GAR.longtee('#1c1a1c'), GAR.tshirt('#e4e4e0', { arms: [123, 148.5, 0.9] }), GAR.shorts('#7a2a24', { mat: 'cotton', legs: [70, 97, 0.95] }), GAR.belt('#2a1c18', { torso: [92, 98, 0.5] })],
+    shoes: { type: 'boots', color: '#8a3a22' }, pose: { R: 'down', L: 'down' },
+    extras: [(sc, a) => {
+      const hd = a.head, H = a.H || 1;
+      // чёрный чокер на шее
+      const ring = []; for (let i = 0; i <= 24; i++) { const th = i / 24 * 6.283; ring.push([Math.cos(th) * 5.4, hd.y + Math.sin(th) * 5.2 - 1.5, 147.2 * H, 0.9]); }
+      E.chain(sc, ring, { mat: 'leather', color: '#0c0a0c', kb: 3 });
+      // сумка-подсумок на поясе
+      sc.ellipsoid({ x: -17, y: 0, z: 91 * H, rx: 3, ry: 7, rz: 8, mat: 'leather', color: '#2a1e1c', kb: 3 });
+      sc.ellipsoid({ x: 6, y: 9, z: 95 * H, rx: 2, ry: 1.2, rz: 1.8, mat: 'metal', color: '#b8b8b8', kb: 4 });
+      // серебряные браслеты на запястье
+      for (const hh of [a.handR, a.handL]) if (hh) sc.ellipsoid({ x: hh.x, y: hh.y - 5, z: hh.z + 6, rx: 5.2, ry: 6, rz: 5.2, mat: 'cotton', color: '#1c1a1c', kb: 3.5 });
+      const h = a.handR; if (h) for (let i = 0; i < 3; i++) sc.ellipsoid({ x: h.x, y: h.y - 2 - i * 1.4, z: h.z + 3, rx: 3.6, ry: 1.0, rz: 3.6, mat: 'metal', color: '#d8d8dc', kb: 4 });
+    }] }), undefined, 1, 'Рыжеватый парень · чокер · красные шорты');
   add('matteo_ghost', 'Маттео', 'main', (sc) => { H({ skin: '#c8d8e0', hair: { style: 'short', color: '#b4b8bc' }, outfit: [GAR.shirt('#9aa088'), GAR.pants('#7a806a', { mat: 'wool' }), GAR.uniformShirt('#7c8268', { mat: 'wool', torso: [86, 151, 1.2], arms: [89.5, 148.5, 1.0], neck: [148, 153, 0.9] }), GAR.belt('#3a2a1a')], gloves: { mat: 'leather', color: '#4a3a2a' }, shoes: { type: 'boots', color: '#3a2a1c' }, extras: [X.buckle('#b8b090'), X.buttons([140, 130, 120], '#c8c8b0', 0)] })(sc); ghost('#7ad8ff', 0.78, 0.2)(sc); }, AUTO(0.88), 1);
+
+  // ---- Ашот: таксист с пистолетом и шаурмой
+  const ashotGear = (sc, a) => {
+    const hd = a.head, H = a.H, xs = a.arm.xs;
+    // кепка-восьмиклинка
+    sc.ellipsoid({ x: 0, y: hd.y - 2.0, z: hd.z + hd.rz * 0.72, rx: 9.4, ry: 9.8, rz: 4.6, zcut0: 0.42, mat: 'wool', color: '#2a292d', kb: 0.06 });
+    sc.ellipsoid({ x: 0, y: hd.y + 5.6, z: hd.z + hd.rz * 0.5, rx: 6.4, ry: 3.2, rz: 1.1, mat: 'wool', color: '#1d1c20', kb: 0.05 });
+    sc.ellipsoid({ x: 0, y: hd.y - 2.4, z: hd.z + hd.rz * 0.72 + 4.7, rx: 1.3, ry: 1.3, rz: 0.6, mat: 'wool', color: '#111114', kb: 0.5 });
+    // пышные усы
+    for (const s of [-1, 1]) E.chain(sc, [[0, hd.y + 12.6, hd.z - 3.2, 1.7], [s * 3.4, hd.y + 12.8, hd.z - 3.8, 2.0], [s * 6.0, hd.y + 11.0, hd.z - 5.6, 1.1], [s * 6.8, hd.y + 9.6, hd.z - 8, 0.3]], { mat: 'hair', color: '#120e0c', kb: 0.6 });
+    // белые лампасы на рукавах
+    const arm = (side, hand) => {
+      if (!hand) return;
+      if (!hand.W) {   // опущенная рука: лампасы идут по плечу к краю рукава
+        for (const y of [-1.5, 1.5]) E.chain(sc, [[side * (xs - 2), y, 145.5 * H, 0.55], [side * (xs + 2.5), y, 143 * H, 0.55], [side * (xs + 5.6), y, 135 * H, 0.55]], { mat: 'nylon', color: '#f1f1ee', kb: 2.4 });
+        return;
+      }
+      const S = [side * (xs + 0.3), 0, 138 * H], W = hand.W;
+      const E1 = side < 0 ? [side * (xs - 1), 15 * (a.B.arm * 0.6 + 0.4), 131 * H] : [side * (xs + 5), 5, 119 * H];
+      for (const off of [1.0, 3.0]) E.chain(sc, [[S[0] + side * off, S[1], S[2] + 6.2, 0.5], [E1[0] + side * off, E1[1], E1[2] + 5.2, 0.5], [W[0] + side * off * 0.7, W[1] - 2, W[2] + 3.8, 0.45]], { mat: 'nylon', color: '#f1f1ee', kb: 2.4 });
+    };
+    arm(-1, a.handR); arm(1, a.handL);
+    // шаурма в фольге
+    const h = a.handL; if (!h || !h.W) return;   // руки опущены — без шаурмы
+    const at = (t, dz) => [h.x + t * 0.2, h.y + t * 0.92, h.z + (dz || 0) + t * 0.22];
+    sc.tube({ a: at(-9, 2), b: at(6, 2), r0: 3.6, r1: 5.0, mat: 'metal', color: '#c9ced4', kb: 4 });
+    sc.tube({ a: at(6, 2), b: at(19, 2), r0: 4.8, r1: 5.8, mat: 'bone', color: '#e2b877', kb: 4.1 });
+    for (const [t, dx, r] of [[9, -1.8, 1.2], [12, 2.0, 1.5], [15, -0.8, 1.0], [16.5, 2.4, 0.9]]) { const q = at(t, 7.4); sc.ellipsoid({ x: q[0] + dx, y: q[1], z: q[2], rx: r, ry: r * 1.3, rz: 0.5, mat: 'bone', color: '#9a632c', kb: 4.3 }); }
+    [['#8a4a2a', -2.8, 0], ['#5f9a34', 2.6, 0.6], ['#c8402a', 0.2, 1.6], ['#86b83e', -1.6, 2.6], ['#d98a6a', 2.0, 2.4], ['#a35a30', 0.6, 0.4]].forEach(([c, dx, dy], i) => { const q = at(20 + dy, 3.5); sc.ellipsoid({ x: q[0] + dx, y: q[1], z: q[2] + i * 0.2, rx: 2.5, ry: 2.3, rz: 2.0, mat: 'rag', color: c, edge: 0.08, kb: 4.4 + i * 0.02 }); });
+    // большой палец поверх фольги
+    sc.tube({ a: [h.x - 4.2, h.y - 1, h.z + 5], b: [h.x + 1.5, h.y + 2, h.z + 8], r0: 1.6, r1: 1.2, mat: 'skin', color: a.skin, kb: 4.8 });
+  };
+  const ashotTrack = Object.assign(GAR.tracktop('#19181c'), { sector: V.combine(V.open(5.6, 88, 152), V.stripes('#f2f2f2', 0.5)) });
+  add('ashot', 'Ашот', 'main', H({ plainEyes: true, skin: SKIN.tan, build: { w: 1.08, belly: 0.3, muscle: 0.5 }, hair: { style: 'short', color: HAIR.black }, beard: { type: 'stubble', color: '#2a221e' }, outfit: [GAR.tank('#e9e6de'), GAR.trackpants('#19181c', { stripe: '#f2f2f2' }), ashotTrack], pose: { R: 'forward', L: 'claw' }, shoes: { type: 'sneakers', color: '#e8e8e4', accent: '#19181c' }, extras: [X.chain(), X.cross(), X.item('pistol', -1, {}), ashotGear] }), AUTO(0.9), 1, 'Таксист · пистолет и шаурма');
+  add('ashot_noitems', 'Ашот (без предметов)', 'main', H({ plainEyes: true, skin: SKIN.tan, build: { w: 1.08, belly: 0.3, muscle: 0.5 }, hair: { style: 'short', color: HAIR.black }, beard: { type: 'stubble', color: '#2a221e' }, outfit: [GAR.tank('#e9e6de'), GAR.trackpants('#19181c', { stripe: '#f2f2f2' }), ashotTrack], shoes: { type: 'sneakers', color: '#e8e8e4', accent: '#19181c' }, extras: [X.chain(), X.cross(), ashotGear] }), AUTO(0.9), 1, 'Таксист · пустые руки');
+
   // ================================================================ NBN. «Нью-Йорк в ночи»: персонажи главы 3
 
   // ================================================================ NBN. «Нью-Йорк в ночи»: персонажи главы 3 (внешность по книге)
@@ -2903,6 +2956,111 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
   add('fledgling_gangrel', 'Фледжлинг Гангрел', 'brute', H({ skin: '#a09080', skinMat: 'flesh', build: { w: 1.0, hunch: 0.75, arm: 1.1, muscle: 0.8 }, hair: { style: 'messy', color: '#3a2a1c' }, claws: '#d8ccb4', handColor: '#9a8a78', outfit: [GAR.tshirt('#5a5448', { mat: 'rag' }), GAR.jeans('#3a3a40')], shoes: { type: 'bare', color: '#9a8a78' }, pose: { R: 'claw', L: 'claw' } }), AUTO(0.9), 1, 'Бешеный новообращённый');
   add('fledgling_assamite', 'Фледжлинг Ассамит', 'brute', H({ skin: SKIN.tan, build: { muscle: 0.8, w: 0.95 }, hair: { style: 'short', color: '#1a1410' }, outfit: [GAR.tshirt('#2a2a2e'), GAR.pants('#1c1c22'), GAR.hoodie('#1a1a20')], shoes: { type: 'boots', color: '#0e0e0e' }, claws: '#d8ccb4', extras: [X.item('knife', -1, {})] }), AUTO(0.9), 1, 'Новообращённый с клинком');
   add('fledgling_brujah', 'Фледжлинг Бруха', 'brute', H({ skin: SKIN.light, build: { muscle: 1.0, w: 1.05, arm: 1.1 }, hair: { style: 'mohawk', color: '#2a1a14' }, claws: '#d8ccb4', outfit: [GAR.tank('#3a3a3e'), GAR.jeans('#22262e'), GAR.leather('#161212', { open: 9 })], shoes: { type: 'combat', color: '#0e0e0e' }, extras: [X.item('pipe', -1, {})] }), AUTO(0.9), 1, 'Уличный драчун');
+  // ======== Богатырь (три версии) ========
+  const BOG = (v) => {
+    const WH = '#ecebe6', SH = '#c9c8c0', INK = '#17171a', BONE = '#f4f2ea';
+    const mon = v === 2, mah = v === 3;
+    const ink = (sc, key, lines, w, z) => sc.custom(key, (ctx, scn) => { ctx.save(); ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; for (const L of lines) { ctx.lineWidth = scn.ks(z) * (L.w || w); ctx.beginPath(); L.p.forEach((p, i) => { const [x, y] = scn.P(p[0], p[1], p[2]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); } ctx.restore(); });
+    const extras = [(sc, a) => {
+      const hd = a.head, xs = a.arm.xs, hy = hd.y, hz = hd.z + 4;
+      // ---------- низ: хакама (v1/v3) или меховые лохмотья (v2)
+      if (!mon) {
+        const fl = mah ? 8 : 0;
+        for (let z = 50; z <= 104; z += 3) { const t = (z - 50) / 54; const rx = 48 + fl - t * 20, ry = 36 + fl * 0.5 - t * 13; sc.ellipsoid({ x: 0, y: -2, z, rx, ry, rz: 4, mat: 'cloth', color: t > 0.7 ? '#3a3a44' : '#22222a', kb: -1 + t * 0.2, seed: z }); }
+        sc.ellipsoid({ x: 0, y: 0, z: 106, rx: 21, ry: 15, rz: 4, mat: 'cloth', color: '#e9e7de', kb: 0.5 });
+        sc.tube({ a: [3, 14, 106], b: [8, 32, 72], r0: 2.4, r1: 2.0, mat: 'cloth', color: '#e9e7de', kb: 1 });
+        sc.custom(sc.key(100, 0) + 0.2, (ctx, scn) => { ctx.save(); ctx.strokeStyle = 'rgba(225,225,235,0.6)'; for (let i = 0; i < 28; i++) { const th = i / 28 * 6.283; const [x0, y0] = scn.P(Math.cos(th) * 21, Math.sin(th) * 15 - 2, 104); const [x1, y1] = scn.P(Math.cos(th) * 46, Math.sin(th) * 34 - 2, 54); ctx.lineWidth = scn.ks(80) * (i % 3 ? 0.18 : 0.34); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); } ctx.restore(); });
+        // ноги: голень выходит из-под подола, широкая стойка, ступня с пальцами
+        for (const s of [-1, 1]) {
+          sc.tube({ a: [s * 30, 24, 54], b: [s * 33, 38, 12], r0: 6.2, r1: 4.4, mat: 'skin', color: WH, kb: 3 });
+          sc.ellipsoid({ x: s * 33, y: 46, z: 5, rx: 7.2, ry: 12.5, rz: 4.2, mat: 'skin', color: WH, kb: 3.2 });
+          for (let t = -2; t <= 2; t++) { const ty = 57 - Math.abs(t) * 1.6 - (t === -2 * s ? 1.5 : 0); sc.ellipsoid({ x: s * 33 + t * 2.9, y: ty, z: 4, rx: 1.7, ry: 2.6, rz: 2.2, mat: 'skin', color: SH, kb: 3.3 }); }
+          ink(sc, sc.key(30, 46) + 3.4, [{ p: [[s * 30, 40, 9], [s * 31, 52, 8]] }, { p: [[s * 36, 40, 9], [s * 35, 52, 8]] }], 0.2, 30);
+        }
+      }
+      // ---------- руки
+      for (const s of [-1, 1]) {
+        if (!mah && !mon) {
+          // v1: рука согнута в локте и целиком переходит в клинок
+          const arm = [[s * (xs - 1), 0, 138, 10], [s * (xs + 8), -3, 126, 9], [s * (xs + 17), -5, 114, 8.4], [s * (xs + 20), 8, 108, 7.4], [s * (xs + 24), 24, 102, 6.8], [s * (xs + 27), 42, 97, 5.6], [s * (xs + 29), 58, 93, 3], [s * (xs + 30), 72, 90, 0.3]];
+          E.chain(sc, arm, { mat: 'skin', color: WH, kb: 6 });
+          E.chain(sc, arm.slice(4).map(p => [p[0], p[1], p[2] + 2.4, p[3] * 0.55]), { mat: 'bone', color: BONE, kb: 6.4, flat: true });
+          sc.ellipsoid({ x: s * (xs + 17), y: -5, z: 115, rx: 9.5, ry: 9, rz: 7, mat: 'skin', color: WH, kb: 6.6 });
+          ink(sc, sc.key(130, 20) + 6.8, [{ p: [[s * (xs + 14), -8, 124], [s * (xs + 18), 4, 118], [s * (xs + 22), 20, 110]] }, { p: [[s * (xs + 10), 0, 134], [s * (xs + 15), -6, 124]] }], 0.28, 100);
+        } else if (mon) {
+          // v2: массивные плечи, длинные руки, из предплечий вылезают костяные лезвия
+          const arm = [[s * (xs - 1), -2, 138, 12], [s * (xs + 10), -7, 124, 11.5], [s * (xs + 22), -10, 108, 9.5], [s * (xs + 29), 8, 99, 8], [s * (xs + 32), 26, 93, 6.5]];
+          E.chain(sc, arm, { mat: 'flesh', color: '#d9d4c8', kb: 6 });
+          sc.ellipsoid({ x: s * (xs + 4), y: -3, z: 141, rx: 15, ry: 12, rz: 8, mat: 'flesh', color: '#ddd8cc', kb: 7 });
+          for (let f = -1; f <= 1; f++) sc.tube({ a: [s * (xs + 32), 28, 92], b: [s * (xs + 36 + f * 3.4), 42 + Math.abs(f) * -3, 86], r0: 1.6, r1: 0.2, mat: 'bone', color: '#e8e2d0', kb: 7 });
+          E.chain(sc, [[s * (xs + 22), -12, 112, 4], [s * (xs + 30), 12, 103, 3.8], [s * (xs + 34), 40, 96, 3.0], [s * (xs + 36), 64, 91, 1.5], [s * (xs + 37), 80, 88, 0.25]], { mat: 'bone', color: '#efe9d8', kb: 8, flat: true });
+          E.chain(sc, [[s * (xs + 17), -14, 114, 2.6], [s * (xs + 21), -2, 106, 2.4], [s * (xs + 21), 16, 98, 0.3]], { mat: 'bone', color: '#e0dac8', kb: 8.1 });
+          for (let i = 0; i < 3; i++) G.raw(sc, s * (xs + 22 + i * 2), -8 + i * 11, 112 - i * 4, 3.4, 3, 1.6, 300 + i * 9 + (s > 0 ? 40 : 0));
+        } else {
+          // v3 (Махорага): мускулистые согнутые руки; правая сжимает «Меч истребления»
+          const hx = s > 0 ? [[s * (xs - 1), 0, 138, 10.5], [s * (xs + 9), -3, 126, 9.5], [s * (xs + 18), -4, 114, 8.5], [s * (xs + 21), 8, 108, 7.4], [s * (xs + 24), 22, 103, 6.2]] : [[s * (xs - 1), 0, 138, 10.5], [s * (xs + 9), -3, 126, 9.5], [s * (xs + 17), -3, 114, 8.5], [s * (xs + 13), 12, 109, 7.4], [s * (xs + 5), 24, 106, 6.2]];
+          E.chain(sc, hx, { mat: 'skin', color: WH, kb: 6 });
+          const w = hx[hx.length - 1];
+          sc.ellipsoid({ x: s * (xs + 4), y: 0, z: 140, rx: 13, ry: 11, rz: 7, mat: 'skin', color: WH, kb: 7 });
+          sc.ellipsoid({ x: s * (xs + 17), y: -4, z: 115, rx: 9, ry: 8.5, rz: 7, mat: 'skin', color: WH, kb: 6.6 });
+          sc.ellipsoid({ x: w[0], y: w[1] - 1, z: w[2] + 1, rx: 7, ry: 3, rz: 6, mat: 'cloth', color: '#d6cfb6', kb: 6.5 });
+          sc.ellipsoid({ x: w[0] + s * 1, y: w[1] + 6, z: w[2], rx: 6, ry: 6, rz: 5.2, mat: 'skin', color: WH, kb: 6.8 });
+          ink(sc, sc.key(130, 20) + 6.9, [{ p: [[s * (xs + 14), -8, 124], [s * (xs + 18), 4, 118], [s * (xs + 21), 16, 110]] }, { p: [[s * (xs + 10), 0, 134], [s * (xs + 15), -6, 124]] }], 0.28, 100);
+          if (s > 0) {
+            // меч: обмотанная рукоять, гарда, длинный конический клинок вперёд-наружу
+            sc.tube({ a: [w[0], w[1] - 6, w[2] + 1], b: [w[0] + 3, w[1] + 18, w[2] - 2], r0: 2.4, r1: 2.4, mat: 'cloth', color: '#3a3226', kb: 7.2 });
+            sc.ellipsoid({ x: w[0] + 3.5, y: w[1] + 20, z: w[2] - 2, rx: 5.5, ry: 2, rz: 5.5, mat: 'metal', color: '#6a6a3a', kb: 7.3 });
+            E.chain(sc, [[w[0] + 4, w[1] + 22, w[2] - 3, 5.2], [w[0] + 14, w[1] + 48, w[2] - 8, 4.4], [w[0] + 26, w[1] + 76, w[2] - 13, 2.6], [w[0] + 36, w[1] + 100, w[2] - 17, 0.3]], { mat: 'bone', color: '#efece0', kb: 7.4, flat: true });
+            ink(sc, sc.key(110, 60) + 7.6, [{ p: [[w[0] + 5, w[1] + 24, w[2] - 3 + 4], [w[0] + 15, w[1] + 52, w[2] - 8 + 3], [w[0] + 33, w[1] + 96, w[2] - 17 + 1]], w: 0.2 }], 0.2, 100);
+          }
+        }
+      }
+      // ---------- чернильные складки: плечи, спина, голова
+      ink(sc, sc.key(150, -4) + 3, [].concat([{ p: [[0, 4, 152], [0, -10, 148], [0, -22, 138]], w: 0.4 }], ...[-1, 1].map(s => [{ p: [[s * 6, 2, 152], [s * 16, -4, 148], [s * 28, -2, 142]], w: 0.32 }, { p: [[s * 5, -6, 148], [s * 14, -12, 142], [s * 22, -12, 134]], w: 0.3 }, { p: [[s * 4, -14, 143], [s * 11, -20, 136]], w: 0.26 }, { p: [[s * 8, 12, 148], [s * 18, 8, 146], [s * 30, 6, 140]], w: 0.28 }])), 0.3, 140);
+      // ожерелье из костяных бусин на груди
+      if (!mon) for (let k = -3; k <= 3; k++) sc.ellipsoid({ x: k * 3.6, y: 10 + Math.abs(k) * 1.1, z: 143, rx: 1.7, ry: 1.7, rz: 1.5, mat: 'bone', color: '#b9b6a6', kb: 8 });
+      // ---------- рога
+      const horn = (pts, kb, col) => E.chain(sc, pts.map(p => [p[0], hy + p[1], hz + p[2], p[3]]), { mat: 'bone', color: col || BONE, kb, flat: true });
+      for (const s of [-1, 1]) {
+        if (mon) {
+          horn([[s * 8, 0, 6, 3.4], [s * 16, -2, 14, 3.4], [s * 20, 4, 24, 2.2], [s * 16, 10, 32, 0.3]], 70, '#e2dcc8');
+        } else {
+          horn([[s * 7, -2, 8, 4.6], [s * 20, -8, 16, 5.6], [s * 38, -10, 14, 4.8], [s * 56, -4, 8, 3.4], [s * 70, 10, 2, 1.8], [s * 76, 24, -2, 0.3]], 70);
+          horn([[s * 6, -4, 5, 3.6], [s * 16, -22, 9, 3.8], [s * 28, -40, 6, 2.6], [s * 36, -58, 0, 0.3]], 69);
+        }
+      }
+      // ---------- колесо Дхармы (v1, v3)
+      if (!mon) {
+        const cx = 0, cy = hy - (mah ? 18 : 26), cz = hz + 34, R = mah ? 21 : 17;
+        const ring = []; for (let i = 0; i <= 32; i++) { const th = i / 32 * 6.283; ring.push([cx + Math.cos(th) * R, cy + Math.sin(th) * R, cz, 1.5]); }
+        E.chain(sc, ring, { mat: 'metal', color: '#2e2e28', kb: 80 });
+        for (let i = 0; i < 8; i++) { const th = i / 8 * 6.283 + 0.2; sc.tube({ a: [cx, cy, cz], b: [cx + Math.cos(th) * R, cy + Math.sin(th) * R, cz], r0: 1.4, r1: 1.2, mat: 'metal', color: '#2e2e28', kb: 80.5 }); sc.ellipsoid({ x: cx + Math.cos(th) * (R + 3.8), y: cy + Math.sin(th) * (R + 3.8), z: cz, rx: 3.8, ry: 3.8, rz: 3.8, mat: 'metal', color: '#6a6a3a', kb: 81 + i * 0.01 }); }
+        sc.ellipsoid({ x: cx, y: cy, z: cz, rx: 3.8, ry: 3.8, rz: 3, mat: 'metal', color: '#5c5c32', kb: 82 });
+      }
+      // ---------- лицо
+      if (mah) {
+        // решётка зубов Махорага без глаз
+        sc.ellipsoid({ x: 0, y: hy + hd.ry * 0.8, z: hd.z - 3, rx: 7.2, ry: 2.4, rz: 4.6, mat: 'wet', color: '#101216', kb: 60 });
+        for (let t = -3; t <= 3; t++) sc.ellipsoid({ x: t * 1.9, y: hy + hd.ry * 0.9, z: hd.z - 3, rx: 0.9, ry: 0.8, rz: 2.4, mat: 'bone', color: '#8fb8a0', kb: 61 });
+      } else {
+        sc.ellipsoid({ x: 0, y: hy + hd.ry * 0.82, z: hd.z - 3, rx: 6.2, ry: 2.2, rz: 4.2, mat: 'wet', color: '#2a0a0c', kb: 60 });
+        Cr.teethRow(sc, [-5, hy + hd.ry * 0.9, hd.z - 2], [5, hy + hd.ry * 0.9, hd.z - 2], 8, 1.7, sc.key(hd.z + 12, hy) + 61);
+        Cr.eyesGlow(sc, [[0, hy + hd.ry * 0.78, hd.z + hd.rz * 0.5]], '#ff2a18', 0.95, sc.key(hd.z + 14, hy) + 82);
+        if (mon) sc.tube({ a: [0, hy + hd.ry, hd.z - 4], b: [0, hy + hd.ry + 13, hd.z - 5], r0: 1.6, r1: 0.2, mat: 'bone', color: '#d8a0a0', kb: 90 });
+      }
+      if (!mon) ink(sc, sc.key(hd.z + 12, hy) + 3, [-3, -2, -1, 1, 2, 3].map(i => ({ p: [[i * 1.8, hy - 2, hd.z + hd.rz], [i * 3.1, hy + hd.ry * 0.7, hd.z + hd.rz * 0.6]] })), 0.26, hd.z);
+    }];
+    if (mon) extras.push(horrorBody(61, { raw: 4, shards: 6, shoulder: 1, bone: '#e8e2d0' }));
+    if (mon) extras.push(X.spikes({ color: '#e6dcc0', size: 0.9, spots: [[-15, -3, 145, -0.5, -0.2, 1], [15, -3, 145, 0.5, -0.2, 1], [0, -11, 140, 0, -1, 1], [-8, -10, 132, -0.3, -1, 0.8], [8, -10, 132, 0.3, -1, 0.8]] }));
+    if (mon) extras.push(X.bloodMouth(2));
+    const cfg = mon
+      ? { skin: '#d9d4c8', skinMat: 'flesh', plainEyes: true, face: { none: true }, noNose: true, noEars: true, hair: { style: 'messy', color: '#e6e2d8', volume: 1.4 }, handColor: '#d9d4c8', claws: '#e8e2d0', build: { h: 1.05, w: 1.35, sh: 1.55, ch: 1.35, muscle: 1.4, hunch: 0.8, arm: 1.2, belly: 0.3, head: 1.35 }, outfit: [GAR.rags('#c9c4b8', { long: true })], shoes: { type: 'bare', color: '#d9d4c8' }, pose: { R: 'none', L: 'none' }, extras }
+      : { skin: WH, skinMat: 'skin', plainEyes: true, face: { none: true }, noNose: true, noEars: true, hair: { style: 'bald' }, handColor: '#e6e5df', build: { h: 1.0, w: 1.25, sh: 1.6, ch: 1.25, wa: 0.85, hip: 0.9, muscle: 1, hunch: 0.35, arm: 1.0, head: 1.0, neck: 1.2 }, outfit: [], shoes: { type: 'none' }, pose: { R: 'none', L: 'none' }, extras };
+    return H(cfg);
+  };
+  add('bogatyr', 'Bogatyr', 'flesh', BOG(1), AUTO(0.92), 1, 'Богатырь — элитный воин Старейшего: колесо над головой, руки-клинки');
+  add('bogatyr_v2', 'Bogatyr (версия 2)', 'flesh', BOG(2), AUTO(0.92), 1, 'Богатырь — чудовищная форма: плоть, кости, клинки из предплечий');
+  add('bogatyr_v3', 'Bogatyr (версия 3)', 'flesh', BOG(3), AUTO(0.92), 1, 'Богатырь — в виде Махорага: колесо, рога, меч, хакама');
   add('flesh_chair', 'Кресло из плоти', 'flesh', (sc) => { Cr.fleshChair(sc); goreScatter(sc, { seed: 12, n: 14, cx: 0, cy: 6, rx: 21, ry: 18, topZ: () => 49, s: 0.9 }); goreScatter(sc, { seed: 13, n: 6, cx: 0, cy: -23, rx: 20, ry: 4, topZ: () => 121, s: 0.8 }); for (let i = 0; i < 4; i++) G.gut(sc, -18 + i * 12, 28, 44, 0, 1, 12, 2.4, 70 + i); }, AUTO(0.8), 1);
 
   // ================================================================ 11. НЕЖИТЬ И ТРУПЫ
@@ -3029,7 +3187,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
   for (const d of list.slice()) if (V1.has(d.id)) d.name += ' (версия 2)';
   for (const d of list.filter(x => x.id.endsWith('_v1'))) { list.splice(list.indexOf(d), 1); const at = list.findIndex(x => x.id === d.id.slice(0, -3)); list.splice(at + 1, 0, d); }
   // ---- версии без оружия / без предметов
-  const NOI = {"desmond_mckay": ["all", "R"], "theo_bell": ["weapons", "R"], "valentin": ["all", "R"], "david_morgan": ["weapons", "R"], "carter_vandervelden": ["all", "R"], "adelaide_davis": ["all", "R"], "calebros": ["all", "R"], "aisling_starbridge": ["all", "R"], "ephraim_wainwright": ["all", "R"], "masika_saint_john": ["all", "R"], "thomas_arturo": ["all", "R"], "dino_cerutti": ["weapons", "R"], "vince_cerutti": ["weapons", "R"], "boss_callahan": ["all", "R"], "francisco_de_polonia": ["weapons", "R"], "sun_yang": ["all", "R"], "michael_nevelson": ["all", "R"], "bobby_pride": ["all", "R"], "passer_woman_coat": ["all", "L"], "office_clerk": ["all", "L"], "businesswoman": ["all", "R"], "homeless": ["all", "L"], "cop_aiming": ["weapons", "R"], "detective": ["all", "L"], "priest": ["all", "R"], "old_woman": ["all", "L"], "security_guard": ["all", "R"], "thug_hoodie": ["weapons", "R"], "junkie": ["all", "R"], "dealer": ["all", "R"], "mafia_don": ["all", "L"], "russian_mob": ["weapons", "L"], "triad": ["weapons", "R"], "hitman": ["weapons", "R"], "streetwalker": ["all", "L"], "gang_biker": ["all", "R"], "robber_mask": ["weapons", "R"], "club_girl_leather": ["all", "L"], "bartender": ["all", "L"], "ventrue": ["all", "R"], "brujah_girl": ["weapons", "L"], "tremere": ["all", "R"], "tremere_regent": ["all", "R"], "malkavian_girl": ["all", "L"], "nosferatu_informer": ["all", "R"], "giovanni_necro": ["all", "R"], "assamite": ["weapons", "R"], "sabbat_punk": ["weapons", "R"], "black_hand": ["weapons", "R"], "sabbat_bishop": ["all", "R"], "sabbat_templar": ["weapons", "L"], "cacophony": ["all", "L"], "salubri": ["all", "R"], "bratovich": ["weapons", "R"], "grimaldi": ["all", "R"], "zantosa": ["all", "L"], "obertus": ["all", "L"], "wraith_man": ["all", "R"], "ratkin": ["weapons", "L"], "leopold_inquisitor": ["weapons", "R"], "leopold_soldier": ["weapons", "R"], "hunter_stake": ["weapons", "R"], "fbi_agent": ["weapons", "R"], "swat": ["weapons", "R"], "hermetic_mage": ["all", "R"], "imbued": ["weapons", "R"], "faith_priest": ["all", "R"]};
+  const NOI = {"ashot": ["weapons", "R"], "desmond_mckay": ["all", "R"], "theo_bell": ["weapons", "R"], "valentin": ["all", "R"], "david_morgan": ["weapons", "R"], "carter_vandervelden": ["all", "R"], "adelaide_davis": ["all", "R"], "calebros": ["all", "R"], "aisling_starbridge": ["all", "R"], "ephraim_wainwright": ["all", "R"], "masika_saint_john": ["all", "R"], "thomas_arturo": ["all", "R"], "dino_cerutti": ["weapons", "R"], "vince_cerutti": ["weapons", "R"], "boss_callahan": ["all", "R"], "francisco_de_polonia": ["weapons", "R"], "sun_yang": ["all", "R"], "michael_nevelson": ["all", "R"], "bobby_pride": ["all", "R"], "passer_woman_coat": ["all", "L"], "office_clerk": ["all", "L"], "businesswoman": ["all", "R"], "homeless": ["all", "L"], "cop_aiming": ["weapons", "R"], "detective": ["all", "L"], "priest": ["all", "R"], "old_woman": ["all", "L"], "security_guard": ["all", "R"], "thug_hoodie": ["weapons", "R"], "junkie": ["all", "R"], "dealer": ["all", "R"], "mafia_don": ["all", "L"], "russian_mob": ["weapons", "L"], "triad": ["weapons", "R"], "hitman": ["weapons", "R"], "streetwalker": ["all", "L"], "gang_biker": ["all", "R"], "robber_mask": ["weapons", "R"], "club_girl_leather": ["all", "L"], "bartender": ["all", "L"], "ventrue": ["all", "R"], "brujah_girl": ["weapons", "L"], "tremere": ["all", "R"], "tremere_regent": ["all", "R"], "malkavian_girl": ["all", "L"], "nosferatu_informer": ["all", "R"], "giovanni_necro": ["all", "R"], "assamite": ["weapons", "R"], "sabbat_punk": ["weapons", "R"], "black_hand": ["weapons", "R"], "sabbat_bishop": ["all", "R"], "sabbat_templar": ["weapons", "L"], "cacophony": ["all", "L"], "salubri": ["all", "R"], "bratovich": ["weapons", "R"], "grimaldi": ["all", "R"], "zantosa": ["all", "L"], "obertus": ["all", "L"], "wraith_man": ["all", "R"], "ratkin": ["weapons", "L"], "leopold_inquisitor": ["weapons", "R"], "leopold_soldier": ["weapons", "R"], "hunter_stake": ["weapons", "R"], "fbi_agent": ["weapons", "R"], "swat": ["weapons", "R"], "hermetic_mage": ["all", "R"], "imbued": ["weapons", "R"], "faith_priest": ["all", "R"]};
   for (const [id, [mode, sides]] of Object.entries(NOI)) {
     const base = list.find(d => d.id === id); if (!base) continue; const bb = base.build;
     const f = (sc) => { const F = Hm.FLAGS; const prev = [F.mode, F.fix]; F.mode = mode; F.fix = sides; try { return bb(sc); } finally { F.mode = prev[0]; F.fix = prev[1]; } };
@@ -3054,7 +3212,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
   const DEFS = window.VTMDefs(E, Hm, Cr);
 
   const CATS = [
-    { id: 'main', name: 'Заказанные', ring: '#c09a52', desc: 'Ваши персонажи: Алан Персон, Генри Чапман, Дезмонд Лерой Маккей, Джон Граммэр, Майк Росс, Ансельмо Джованни, Джейсон Кроули, призрак Маттео, Вкид и Вась.' },
+    { id: 'main', name: 'Заказанные', ring: '#c09a52', desc: 'Ваши персонажи: Ашот, Алан Персон, Генри Чапман, Дезмонд Лерой Маккей, Джон Граммэр, Майк Росс, Ансельмо Джованни, Джейсон Кроули, призрак Маттео, Вкид и Вась.' },
     { id: 'mine', name: 'Мои токены', ring: '#d0b070', desc: 'Персонажи, которых вы собрали в конструкторе и добавили в список.' },
     { id: 'nbn', name: 'Нью-Йорк в ночи: персонажи', ring: '#b0485a', desc: 'Все именные персонажи главы «Все прекрасные чудовища» (стр. 90–174): Камарилья, анархи, Шабаш, Сетиты, Ассамиты, Джованни и охотники — с именами и внешностью как в книге.' },
     { id: 'kine', name: 'Горожане', ring: '#6e7d8c', desc: 'Смертные Нью-Йорка 2000 года: улица, офисы, больницы, полиция NYPD, стройки.' },
@@ -3066,7 +3224,7 @@ footer { padding: 0 clamp(16px, 4vw, 40px) 40px; color: var(--muted); font-size:
     { id: 'brute', name: 'Стая Brute Squad', ring: '#8a1a22', desc: 'Кочевая стая Шабаша из «Fiends and Foes»: Аиша Уайт, Эбан Бушар, Вульф, Валерия Мартинес, Мартин Ким, Джерри Смит и их фледжлинги.' },
     { id: 'blood', name: 'Линии крови', ring: '#7a5aa0', desc: 'Редкие линии V20: Горгульи, Киасиды, Дочери Какофонии, Вестники Черепов, Баали, Салюбри.' },
     { id: 'ghoul', name: 'Гули и ревенанты', ring: '#8a7a5a', desc: 'Слуги-гули и четыре семьи ревенантов Шабаша: Братович, Гримальди, Зантоса, Обертус.' },
-    { id: 'flesh', name: 'Цимисхи: твари из плоти', ring: '#b05a5a', desc: 'Творения Изменчивости: шляхта, вождь, адские гончие, гули-пауки, мебель из плоти и пять вариантов боевой формы Зуло (без крыльев).' },
+    { id: 'flesh', name: 'Цимисхи: твари из плоти', ring: '#b05a5a', desc: 'Творения Изменчивости: шляхта, богатырь, вождь, адские гончие, гули-пауки, мебель из плоти и пять вариантов боевой формы Зуло (без крыльев).' },
     { id: 'undead', name: 'Трупы и нежить', ring: '#7a8070', desc: 'Тела жертв, мешки для трупов, зомби некромантов Джованни, скелеты, мумии и трупоеды.' },
     { id: 'spirit', name: 'Призраки и духи', ring: '#5ab0d0', desc: 'Призраки Теневых земель после Шестого Великого Шторма, спектры, бейны и твари Бездны.' },
     { id: 'demon', name: 'Демоны', ring: '#c8402a', desc: 'Хозяева инферналистов и Баали: демоны, бесы, одержимые и адские псы.' },
